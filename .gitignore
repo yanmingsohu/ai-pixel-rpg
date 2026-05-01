@@ -1,0 +1,8 @@
+node_modules
+tmp
+venv
+fish-speech
+
+__pycache__
+.token
+*.egg-info
