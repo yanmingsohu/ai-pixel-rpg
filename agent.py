@@ -1,6 +1,6 @@
-﻿from util import get_win_handel, window_title, shot_screen, \
-    compress_img, img_to_url, client, load_conf, TOOLS, check_tools, loop_interval, \
-    NES_KEY_MAP, image_diff, chat_with_stream, split_blocks, add_grid, force_foreground, \
+﻿from util import get_win_handel, shot_screen, \
+    compress_img, img_to_url, client, load_conf, check_tools, \
+    image_diff, chat_with_stream, split_blocks, add_grid, force_foreground, \
     no_latex_tool_call, run_python, remove_coordinate
 import classify
 from pathlib import Path
@@ -11,9 +11,11 @@ import time
 memory_file = "memory.txt"
 sys_pmpt = "system_prompt.txt"
 cfg = load_conf()
-
+window_title = cfg.get('window_title')
+MODEL = cfg.get('MODEL')
 # 记忆压缩阈值 (约32k字符)
 MEMORY_MAX_CHARS = 15000
+
 
 def compress_memory(memory_text: str) -> str:
     """
@@ -27,7 +29,7 @@ def compress_memory(memory_text: str) -> str:
         {"role": "user", "content": f"请压缩以下游戏记忆：\n\n{memory_text}"}
     ]
     response = client.chat.completions.create(
-        model=cfg.get('MODEL'),
+        model=MODEL,
         messages=compress_messages,
     )
     summary = response.choices[0].message.content
@@ -36,16 +38,22 @@ def compress_memory(memory_text: str) -> str:
     
 
 def save_memory(memory):
-  with open(memory_file, "w", encoding="utf-8") as f:
-      f.write(memory)
+    with open(memory_file, "w", encoding="utf-8") as f:
+        f.write(memory)
 
 
 def load_memory():
-  memory = ""
-  Path(memory_file).touch()
-  with open(memory_file, "r", encoding="utf-8") as f:
-    memory = f.read()
-  return memory
+    memory = ""
+    Path(memory_file).touch()
+    with open(memory_file, "r", encoding="utf-8") as f:
+        memory = f.read()
+    return memory
+
+def parse_step(memory):
+    matches = re.findall(r'^步骤:(\d+)', text, re.MULTILINE)
+    if not matches:
+        return 0  # 或者返回 0，看你需求
+    return max(map(int, matches))
 
 
 def main():
@@ -63,26 +71,26 @@ def main():
 
     # 记忆字符串（纯文本，逐步追加AI的操作描述）
     memory = load_memory()
-    step = 0
+    step = parse_step(memory)
     last_pic = None
     last_act = None
 
-    while True:
+    def show_step():
+        nonlocal step
         step += 1
         print(f"\n{'='*50}")
         print(f"[步骤 {step}] 截图中...")
 
-        # 1. 截屏 + 压缩
+    def sys_prompt(file):
+        current_messages = [] 
+        with open(file, "r", encoding="utf-8") as f:
+            current_messages.append({ "role": "system", "content": f.read() })
+        return current_messages
+
+    def send_screen(curr_msg):
         raw_img = shot_screen(hwnd)
-        blocksimg = split_blocks(raw_img)
         compressed = compress_img(add_grid(raw_img))
 
-        # 2. 构建本轮消息（系统提示 + 记忆摘要 + 截图）
-        current_messages = [] 
-        with open(sys_pmpt, "r", encoding="utf-8") as f:
-            current_messages.append({ "role": "system", "content": f.read() })
-
-        # 3. 向AI发送截图并获取应答
         print(f"[步骤 {step}] 发送给AI...")
         vision_message = []
                 
@@ -97,11 +105,21 @@ def main():
             "type": "text",
             "text": "以上是当前游戏画面截图，请分析并决定下一步操作。"
         })
-        current_messages.append({
+        curr_msg.append({
             "role": "user",
             "content": vision_message
         })
-        
+        if last_pic:
+          diff = image_diff(last_pic, raw_img) *100
+          msg = f"最新状态: 对比上一次的画面变动率{diff:.0f}%"
+          print(msg)
+          current_messages.append({
+              "role": "user",
+              "content": msg,
+          })
+        return raw_img
+
+    def send_memory(current_messages):
         if memory:
             current_messages.append({
                 "role": "user",
@@ -116,16 +134,9 @@ def main():
                 "role": "user",
                 "content": "最后一次执行的操作:{last_act}"
             })
-            
-        if last_pic:
-          diff = image_diff(last_pic, raw_img) *100
-          msg = f"最新状态: 对比上一次的画面变动率{diff:.0f}%"
-          print(msg)
-          current_messages.append({
-              "role": "user",
-              "content": msg,
-          })
-          
+
+    def report_block(raw_img, current_messages):
+        blocksimg = split_blocks(raw_img)
         block_msg = classify.report_block(blocksimg)
         if block_msg:
           current_messages.append({
@@ -133,11 +144,9 @@ def main():
               "content": f"图像块信息(x,y):{block_msg}",
           })
           #print('图像块信息:', block_msg)
-        
-        last_pic = raw_img
-        ok, rea, res, tool_calls = chat_with_stream(current_messages)
 
-        # 打印AI文本应答
+    def get_tool_call(tool_calls):
+        nonlocal last_act
         if tool_calls:
           last_act = '[检测到工具调用]'
           print(last_act)
@@ -145,24 +154,36 @@ def main():
           check_tools(tool_calls, hwnd)
         else:
           last_act = "[没有工具调用或调用失败]"
-          
         if m := no_latex_tool_call(res):
           last_act += f'严重:工具调用错误{m}'
-    
         if m := run_python(res):
           last_act += f'内嵌python执行:{m}'
-          
         print(last_act)
 
-        # 5. 更新记忆
+    def update_memory(res):
+        nonlocal memory
+        memory += f"步骤:{step}\n"
         memory += remove_coordinate(res) + "\n"
-
-        # 6. 记忆超限则压缩
         print('mem', len(memory))
         if len(memory) > MEMORY_MAX_CHARS:
             memory = compress_memory(memory)
-        
         save_memory(memory)
-        # 7. 等待下一帧
-        #time.sleep(loop_interval)
+
+    while True:
+        show_step()
+        curr_msg = sys_prompt(sys_pmpt)
+        raw_img = send_screen(curr_msg)
+        send_memory(curr_msg)
+        report_block(raw_img, curr_msg)
+        
+        ok, rea, res, tool_calls = chat_with_stream(curr_msg)
+        if ok:
+            get_tool_call(tool_calls)
+            update_memory(res)
+        else:
+            print("模型调用失败")
+            time.Sleep(1)
+            continue
+
+        last_pic = raw_img
     return

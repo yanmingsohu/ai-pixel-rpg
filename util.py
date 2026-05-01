@@ -33,6 +33,7 @@ from rich.text import Text
 from rich import box
 from types import SimpleNamespace
 from ctypes import windll
+from tools_def import TOOLS
 
 user32 = windll.user32
 
@@ -67,6 +68,8 @@ NES_KEY_MAP = {
     'start':  'enter',
     'select': 'shift',
 }
+
+client = OpenAI(base_url=base_url, api_key=api_key)
 
 
 def load_conf():
@@ -330,57 +333,6 @@ def apply_push(win_handel: int, params: dict):
 
 # ─── AI 对话 ──────────────────────────────────────────────────────────────────
 
-# 工具定义（OpenAI function calling 格式）
-TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "push",
-            "description": "控制NES手柄按键。每个参数对应一个按键。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "up":     {"type": "integer", "description": "上: 1按一下,≥2按多下,-1按住,0松开,-2连按"},
-                    "down":   {"type": "integer", "description": "下"},
-                    "left":   {"type": "integer", "description": "左"},
-                    "right":  {"type": "integer", "description": "右"},
-                    "A":      {"type": "integer", "description": "A键"},
-                    "B":      {"type": "integer", "description": "B键"},
-                    "start":  {"type": "integer", "description": "Start键"},
-                    "select": {"type": "integer", "description": "Select键"},
-                },
-                "required": []
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "walk",
-            "description": "控制人物向指定方向移动指定步数，或在菜单中移动光标",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "direction": {
-                        "type": "string",
-                        "enum": ["up", "down", "left", "right"],
-                        "description": "移动方向"
-                    },
-                    "steps": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "description": "移动步数（1表示1格）"
-                    }
-                },
-                "required": ["direction", "steps"]
-            }
-        }
-    }
-]
-
-client = OpenAI(base_url=base_url, api_key=api_key)
-
-
 def check_tools(tool_calls, win_handel: int):
     """
     检查AI应答中的工具调用，提取 push 参数并执行按键操作。
@@ -418,7 +370,7 @@ def ctrl_c(func):
     print("\n[退出] 用户中断，正在释放所有按键...")
     # 释放所有可能按住的键
     for key_name, kc in NES_KEY_MAP.items():
-        send_button(hwnd, key_name, 0)
+        send_button(0, key_name, 0)
         _stop_auto_repeat(key_name)
     print("[退出] 完成")
     
@@ -463,7 +415,7 @@ def chat_with_stream(
 
     try:
         stream = client.chat.completions.create(
-            model="deepseek-reasoner",
+            model=MODEL,
             messages=messages,
             stream=True,
             tools=TOOLS,
@@ -580,11 +532,11 @@ def run_python(txt):
         try:
             with contextlib.redirect_stdout(buf):
                 exec(compile(code, "<sandbox>", "exec"), sandbox)
-            results.append({"status": "ok", "output": buf.getvalue()})
+            results.append(f"\n\tok, output:{buf.getvalue()}}")
         except Exception as e:
-            results.append({"status": "error", "error": f"{type(e).__name__}: {e}", "output": buf.getvalue()})
+            results.append(f"\n\terror, {type(e).__name__}: {e}; output:{buf.getvalue()}}")
 
-    return results
+    return "".join(results)
 
 
 def remove_coordinate(txt):
