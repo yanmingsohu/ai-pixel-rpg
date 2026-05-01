@@ -6,3 +6,7 @@ fish-speech
 __pycache__
 .token
 *.egg-info
+memory.txt
+test.png
+tiles
+tile_name_map.yaml

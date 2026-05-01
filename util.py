@@ -13,7 +13,10 @@ import win32gui
 import win32ui
 import win32con
 import win32api
-from PIL import Image
+import win32process
+import re
+import sys
+from PIL import Image, ImageDraw
 import io
 import requests
 from openai import OpenAI
@@ -21,6 +24,16 @@ import pydirectinput
 from pathlib import Path
 import yaml
 import numpy as np
+from tqdm import tqdm
+from rich.console import Console
+from rich.live import Live
+from rich.panel import Panel
+from rich.text import Text
+from rich import box
+from types import SimpleNamespace
+from ctypes import windll
+
+user32 = windll.user32
 
 # ─── 扩展键标志 ───────────────────────────────────────────────────────────────
 # 方向键/Home/End等是扩展键，PostMessage WM_KEYDOWN 的 lParam 需要带 KF_EXTENDED
@@ -79,7 +92,29 @@ def get_win_handel(windows_title_name: str) -> int:
             raise RuntimeError(f"找不到标题含 '{windows_title_name}' 的窗口")
         hwnd = results[0]
     return hwnd
+    
+    
+def force_foreground(hwnd):
+    """通过模拟按键绕过 Windows 前台限制，强制聚焦窗口"""
+    if not win32gui.IsWindow(hwnd):
+        return False
 
+    # 恢复最小化
+    placement = win32gui.GetWindowPlacement(hwnd)
+    if placement[1] == win32con.SW_SHOWMINIMIZED:
+        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+
+    # 模拟一次 Alt 键，欺骗系统认为用户有输入，解除前台限制
+    #win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)                        # Alt 按下
+    #win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0) # Alt 抬起
+
+    # 此时系统已解除限制，可以正常设置前台
+    user32.SetForegroundWindow(hwnd)
+    user32.BringWindowToTop(hwnd)
+    user32.SetFocus(hwnd)
+
+    return win32gui.GetForegroundWindow() == hwnd
+    
 
 def shot_screen(win_handel: int) -> Image.Image:
     """
@@ -93,8 +128,9 @@ def shot_screen(win_handel: int) -> Image.Image:
         time.sleep(0.1)
 
     left, top, right, bottom = win32gui.GetWindowRect(win_handel)
-    width = right - left
-    height = bottom - top
+    cl, ct, cr, cb = win32gui.GetClientRect(win_handel)
+    width = cr - cl
+    height = cb - ct
 
     hwnd_dc = win32gui.GetWindowDC(win_handel)
     mfc_dc = win32ui.CreateDCFromHandle(hwnd_dc)
@@ -121,6 +157,41 @@ def shot_screen(win_handel: int) -> Image.Image:
     win32gui.ReleaseDC(win_handel, hwnd_dc)
 
     return img
+    
+    
+def add_grid(img: Image.Image, rows=15, cols=16) -> Image.Image:
+    #img = img.convert("RGB")
+    draw = ImageDraw.Draw(img)
+    w, h = img.size
+    cell_w = w / cols
+    cell_h = h / rows
+    # 画竖线
+    for c in range(1, cols):
+        x = int(c * cell_w)
+        draw.line([(x, 0), (x, h)], fill=(255, 255, 255), width=1)
+    # 画横线
+    for r in range(1, rows):
+        y = int(r * cell_h)
+        draw.line([(0, y), (w, y)], fill=(255, 255, 255), width=1)
+    return img
+    
+    
+def split_blocks(img, rows=15, cols=16):
+    w, h = img.size
+    cell_w = w // cols
+    cell_h = h // rows
+
+    blocks = []
+    for r in range(rows):
+        for c in range(cols):
+            box = (
+                c * cell_w,
+                r * cell_h,
+                (c + 1) * cell_w,
+                (r + 1) * cell_h
+            )
+            blocks.append(img.crop(box))
+    return blocks
 
 
 def compress_img(img: Image.Image) -> Image.Image:
@@ -130,12 +201,13 @@ def compress_img(img: Image.Image) -> Image.Image:
     :return: 压缩后的 PIL Image (P模式，调色板)
     """
     # 缩放到较小分辨率（NES原生256x240，保持宽高比）
-    max_size = (256, 240)
-    img = img.copy()
-    img.thumbnail(max_size, Image.LANCZOS)
+    # max_size = (256, 240)
+    #img = img.copy()
+    #img.thumbnail(max_size, Image.LANCZOS)
 
     # 量化为16色（4bit调色板）
     img_p = img.quantize(colors=16, method=Image.Quantize.MEDIANCUT)
+    img_p.save("test.png")
     return img_p
 
 
@@ -279,95 +351,65 @@ TOOLS = [
                 "required": []
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "walk",
+            "description": "控制人物向指定方向移动指定步数，或在菜单中移动光标",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "direction": {
+                        "type": "string",
+                        "enum": ["up", "down", "left", "right"],
+                        "description": "移动方向"
+                    },
+                    "steps": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "移动步数（1表示1格）"
+                    }
+                },
+                "required": ["direction", "steps"]
+            }
+        }
     }
 ]
 
 client = OpenAI(base_url=base_url, api_key=api_key)
 
 
-def chat(messages: list[dict], img: Image.Image) -> str:
-    """
-    与AI模型对话，发送压缩后的图像。
-    在控制台打印AI返回内容。
-    :param messages: 对话历史列表（含系统提示词）
-    :param img:      经 compress_img 压缩后的图像
-    :return:         AI完整应答文本
-    """
-    img_b64 = _img_to_base64(img)
-
-    # 把图像附到最后一条 user 消息，或新建一条
-    vision_message = {
-        "role": "user",
-        "content": [
-            {
-                "type": "image_url",
-                "image_url": {
-                    "url": f"data:image/jpeg;base64,{img_b64}",
-                    "detail": "low"
-                }
-            },
-            {
-                "type": "text",
-                "text": "以上是当前游戏画面截图，请分析并决定下一步操作。"
-            }
-        ]
-    }
-
-    send_messages = messages + [vision_message]
-
-    response = client.chat.completions.create(
-        model=MODEL,
-        messages=send_messages,
-        tools=TOOLS,
-        tool_choice="auto",
-        max_tokens=1024,
-    )
-
-    choice = response.choices[0]
-    msg = choice.message
-
-    # 打印文本部分
-    if msg.content:
-        print(f"\n[AI] {msg.content}")
-
-    # 打印工具调用
-    if msg.tool_calls:
-        for tc in msg.tool_calls:
-            print(f"[工具调用] {tc.function.name}({tc.function.arguments})")
-
-    # 返回完整应答（文本 + 序列化的 tool_calls）
-    parts = []
-    if msg.content:
-        parts.append(msg.content)
-    if msg.tool_calls:
-        for tc in msg.tool_calls:
-            parts.append(f"[push] {tc.function.arguments}")
-    return "\n".join(parts)
-
-
-def check_push(resp_message, win_handel: int):
+def check_tools(tool_calls, win_handel: int):
     """
     检查AI应答中的工具调用，提取 push 参数并执行按键操作。
     :param resp_message: client.chat.completions 返回的 message 对象
     :param win_handel:   窗口句柄
     """
-    if not resp_message.tool_calls:
-        return
 
-    for tc in resp_message.tool_calls:
-        if tc.function.name != 'push':
-            continue
+    for tc in tool_calls:
+        fn = tc['function']['name']
         try:
-            params = json.loads(tc.function.arguments)
+            params = json.loads(tc['function']['arguments'])
         except json.JSONDecodeError:
-            print(f"[警告] 无法解析工具参数: {tc.function.arguments}")
+            print(f"[警告] 无法解析工具参数: {tc['function']['arguments']}")
             continue
 
-        print(f"[执行按键] {params}")
-        apply_push(win_handel, params)
+        if fn == 'push':
+          print(f"[执行按键] {params}")
+          apply_push(win_handel, params)
+          
+        if fn == 'walk':
+          params = json.loads(tc['function']['arguments'])
+          dir = params['direction']
+          steps = params['steps']
+          for i in range(0, steps):
+            print(f"[执行移动] {dir}")
+            _press_once(0, dir)
+            time.sleep(0.3)
 
 
-def ctrl_c(func, end):
+def ctrl_c(func):
   try:
     print("[启动] 开始游戏循环，按 Ctrl+C 退出\n")
     func()
@@ -378,3 +420,118 @@ def ctrl_c(func, end):
         send_button(hwnd, key_name, 0)
         _stop_auto_repeat(key_name)
     print("[退出] 完成")
+    
+    
+def dict_to_ns(d: dict) -> SimpleNamespace:
+    """递归将 dict 转为支持点访问的对象"""
+    ns = SimpleNamespace()
+    for k, v in d.items():
+        setattr(ns, k, dict_to_ns(v) if isinstance(v, dict) else v)
+    return ns
+    
+    
+def chat_with_stream(
+    messages: list[dict],
+) -> tuple[bool, str, str, list]:
+    """
+    流式调用 OpenAI 兼容 API，实时回显思考和应答，完成后清除回显。
+    Args:
+        messages: 消息数组，格式同 OpenAI messages
+    Returns:
+        (success, reasoning_content, response_content, tool_calls)
+    """
+    reasoning_buf: list[str] = []
+    response_buf:  list[str] = []
+    tool_calls_buf: dict[int, dict] = {}   # index → partial tool_call
+    console = Console()
+    reas_i = -150
+
+    def build_display() -> Text:
+        nonlocal reas_i
+        t = Text()
+        if reasoning_buf:
+            t.append(f"💭 思考中… {len(reasoning_buf)}\n", style="bold yellow")
+            t.append("".join(reasoning_buf[reas_i:]), style="dim yellow")
+            t.append("\n")
+        if response_buf:
+            t.append(f"🤖 回答 {len(response_buf)}\n", style="bold cyan")
+            t.append("".join(response_buf[:]), style="cyan") #[-200:]
+            if reas_i < -10:
+                reas_i = reas_i + 2
+        return t
+
+    try:
+        stream = client.chat.completions.create(
+            model="deepseek-reasoner",
+            messages=messages,
+            stream=True,
+            tools=TOOLS,
+            tool_choice="auto",
+        )
+        serr = Console(file=sys.stderr)
+        with Live(
+            build_display(),
+            console=serr,
+            refresh_per_second=5,
+            #transient=True, 结束时清除
+        ) as live:
+            for chunk in stream:
+                delta = chunk.choices[0].delta if chunk.choices else None
+                if delta is None:
+                    continue
+
+                # reasoning_content —— DeepSeek-R1 / o1 系列思考块
+                rc = getattr(delta, "reasoning_content", None)
+                if rc:
+                    reasoning_buf.append(rc)
+
+                # content —— 正式回答
+                if delta.content:
+                    response_buf.append(delta.content)
+
+                # tool_calls —— 流式拼接工具调用
+                if delta.tool_calls:
+                    for tc in delta.tool_calls:
+                        idx = tc.index
+                        if idx not in tool_calls_buf:
+                            tool_calls_buf[idx] = {
+                                "id":       tc.id or "",
+                                "type":     tc.type or "function",
+                                "function": {"name": "", "arguments": ""},
+                            }
+                        entry = tool_calls_buf[idx]
+                        if tc.id:
+                            entry["id"] = tc.id
+                        if tc.type:
+                            entry["type"] = tc.type
+                        if tc.function:
+                            if tc.function.name:
+                                entry["function"]["name"] += tc.function.name
+                            if tc.function.arguments:
+                                entry["function"]["arguments"] += tc.function.arguments
+                                
+                if delta.function_call:
+                    print("检测到无效function_call调用", delta.function_call)
+
+                live.update(build_display())
+
+        rea = "".join(reasoning_buf)
+        res = "".join(response_buf)
+        # 按 index 顺序整理，返回 list[dict]
+        tool_calls = [tool_calls_buf[i] for i in sorted(tool_calls_buf)]
+        return True, rea, res, tool_calls
+
+    except Exception as exc:
+        console.print(f"[red]请求失败：{exc}[/red]")
+        return False, "", "", []
+        
+        
+def no_latex_tool_call(text: str):
+    """
+    如果检测到类似 $\text{xxx} = ...$ 的格式，直接抛错
+    """
+    pattern = r'\$\$?\\text\{[^}]*\}\s*=.*?\$\$?'
+    if re.search(pattern, text):
+      return "检测到非法 LaTeX 工具调用格式, 转换为工具调用重试!"
+    if re.search(r'push=.*', text):
+      return "无效的函数/工具调用, 转换为工具调用重试!"
