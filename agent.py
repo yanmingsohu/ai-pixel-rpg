@@ -1,7 +1,7 @@
 ﻿from util import get_win_handel, window_title, shot_screen, \
     compress_img, img_to_url, client, load_conf, TOOLS, check_tools, loop_interval, \
     NES_KEY_MAP, image_diff, chat_with_stream, split_blocks, add_grid, force_foreground, \
-    no_latex_tool_call
+    no_latex_tool_call, run_python, remove_coordinate
 import classify
 from pathlib import Path
 from openai import OpenAI
@@ -13,7 +13,7 @@ sys_pmpt = "system_prompt.txt"
 cfg = load_conf()
 
 # 记忆压缩阈值 (约32k字符)
-MEMORY_MAX_CHARS = 32000
+MEMORY_MAX_CHARS = 15000
 
 def compress_memory(memory_text: str) -> str:
     """
@@ -130,10 +130,10 @@ def main():
         if block_msg:
           current_messages.append({
               "role": "user",
-              "content": f"图像块信息(行,列):{block_msg},表示图块在画面中的绝对位置, 画面的左上角为(1,1),右下角(16,15),当你移动时你总是在(8,9)不变, 物体会因为移动而改变坐标.",
+              "content": f"图像块信息(x,y):{block_msg}",
           })
           #print('图像块信息:', block_msg)
-
+        
         last_pic = raw_img
         ok, rea, res, tool_calls = chat_with_stream(current_messages)
 
@@ -148,16 +148,14 @@ def main():
           
         if m := no_latex_tool_call(res):
           last_act += f'严重:工具调用错误{m}'
-          print(last_act)
+    
+        if m := run_python(res):
+          last_act += f'内嵌python执行:{m}'
+          
+        print(last_act)
 
         # 5. 更新记忆
-        step_summary = f"步骤{step}: "
-        if res:
-            step_summary += res
-        if tool_calls:
-            for tc in tool_calls:
-                step_summary += f" | push={tc['function']['arguments']}"
-        memory += step_summary + "\n"
+        memory += remove_coordinate(res) + "\n"
 
         # 6. 记忆超限则压缩
         print('mem', len(memory))

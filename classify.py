@@ -106,8 +106,8 @@ def report_block(blocks):
         if bast and bast != name:
             r = i // COLS + 1   # 行号（1-based）
             c = i % COLS + 1    # 列号（1-based）
-            buf.append(f"({r},{c}):{bast}")
-            print('\t', f"({r},{c}):{bast}", end='')
+            buf.append(f"({c},{r}):{bast}")
+            print('\t', f"({c},{r}):{bast}", end='')
     print()
     return ",".join(buf)
     

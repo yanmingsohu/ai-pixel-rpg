@@ -16,6 +16,7 @@ import win32api
 import win32process
 import re
 import sys
+import contextlib
 from PIL import Image, ImageDraw
 import io
 import requests
@@ -535,3 +536,57 @@ def no_latex_tool_call(text: str):
       return "检测到非法 LaTeX 工具调用格式, 转换为工具调用重试!"
     if re.search(r'push=.*', text):
       return "无效的函数/工具调用, 转换为工具调用重试!"
+      
+
+def _safe_builtins():
+  return {k: __builtins__[k] if isinstance(__builtins__, dict) else getattr(__builtins__, k)
+      for k in ["print","range","len","int","float","str","list","dict",
+                "tuple","set","bool","enumerate","zip","map","filter",
+                "sorted","sum","min","max","abs","round","isinstance","type"]}
+                
+                
+def vm_walk(dir, steps):
+  for i in range(0, steps):
+    print(f"[执行移动] {dir}")
+    _press_once(0, dir)
+    time.sleep(0.3)
+  
+def vm_push(**kwargs):
+  apply_push(0, kwargs)
+  time.sleep(0.3)
+  
+                  
+def run_python(txt):
+    pattern = r"```python\s*\n(.*?)```"
+    snippets = re.findall(pattern, txt, re.DOTALL)
+    results = []
+    vm_funcs = {
+      'walk': vm_walk,
+      'push': vm_push,
+    }
+    
+    for code in snippets:
+        # 构建沙箱：只暴露白名单内置 + vm_funcs
+        sandbox = {
+            "__builtins__": _safe_builtins(),
+        }
+        if isinstance(vm_funcs, dict):
+            sandbox.update(vm_funcs)
+        else:
+            for fn in vm_funcs:
+                sandbox[fn.__name__] = fn
+
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                exec(compile(code, "<sandbox>", "exec"), sandbox)
+            results.append({"status": "ok", "output": buf.getvalue()})
+        except Exception as e:
+            results.append({"status": "error", "error": f"{type(e).__name__}: {e}", "output": buf.getvalue()})
+
+    return results
+
+
+def remove_coordinate(txt):
+    pattern = r"\(\d+,\s*\d+\)"
+    return re.sub(pattern, "", txt)
