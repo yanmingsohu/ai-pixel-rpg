@@ -6,6 +6,8 @@ fish-speech
 __pycache__
 .token
 *.egg-info
+*.7z
+*.zip
 memory.txt
 test.png
 tiles

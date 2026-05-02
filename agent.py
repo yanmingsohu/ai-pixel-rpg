@@ -1,12 +1,14 @@
-﻿from util import get_win_handel, shot_screen, \
+﻿from util import get_win_handel, shot_screen, get_section, \
     compress_img, img_to_url, client, load_conf, check_tools, \
-    image_diff, chat_with_stream, split_blocks, add_grid, force_foreground, \
-    no_latex_tool_call, run_python, remove_coordinate
+    image_diff, chat_with_stream, split_blocks, add_grid, \
+    force_foreground, no_latex_tool_call, run_python, \
+    remove_coordinate, parse_target, draw_target
 import classify
 from pathlib import Path
 from openai import OpenAI
 import time
 import re
+import json
 
 
 memory_file = "memory.txt"
@@ -38,14 +40,14 @@ def compress_memory(memory_text: str) -> str:
     
 
 def save_memory(memory):
-    with open('prompt/'+ memory_file, "w", encoding="utf-8") as f:
+    with open(memory_file, "w", encoding="utf-8") as f:
         f.write(memory)
 
 
 def load_memory():
     memory = ""
-    Path('prompt/'+ memory_file).touch()
-    with open('prompt/'+ memory_file, "r", encoding="utf-8") as f:
+    Path(memory_file).touch()
+    with open(memory_file, "r", encoding="utf-8") as f:
         memory = f.read()
     return memory
 
@@ -80,41 +82,49 @@ def main():
     step = parse_step(memory)
     last_pic = None
     last_act = None
+    menu_target = None
+    move_target = None
 
     def show_step():
         nonlocal step
         step += 1
         print(f"\n{'='*50} [步骤 {step}]")
 
-    def send_screen(curr_msg):
+    def create_image_msg(img, msg):
+        return {
+            "role": "user",
+            "content": [
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": img_to_url(img),
+                        "detail": "low"
+                    }
+                },
+                {
+                    "type": "text",
+                    "text": msg,
+                }
+            ]
+        }
+    
+    def send_image(curr_msg, img, msg):
+        curr_msg.append(create_image_msg(img, msg))
+
+    def send_screen(curr_msg, pic_msg='以上是当前游戏画面截图'):
         raw_img = shot_screen(hwnd)
         compressed = compress_img(add_grid(raw_img))
-        vision_message = []
-                
-        vision_message.append({
-            "type": "image_url",
-            "image_url": {
-                "url": img_to_url(compressed),
-                "detail": "low"
-            }
-        })
-        vision_message.append({
-            "type": "text",
-            "text": "以上是当前游戏画面截图，请分析并决定下一步操作。"
-        })
-        curr_msg.append({
-            "role": "user",
-            "content": vision_message
-        })
-        if last_pic:
-          diff = image_diff(last_pic, raw_img) *100
-          msg = f"最新状态: 对比上一次的画面变动率{diff:.0f}%"
-          print(msg)
-          current_messages.append({
-              "role": "user",
-              "content": msg,
-          })
+        send_image(curr_msg, compressed, pic_msg)
         return raw_img
+
+    def send_pic_diff(current_messages, a, b):
+        diff = image_diff(a, b) *100
+        msg = f"最新状态: 对比上一次的画面变动率{diff:.0f}%"
+        print(msg)
+        current_messages.append({
+            "role": "user",
+            "content": msg,
+        })
 
     def send_memory(current_messages):
         if memory:
@@ -134,29 +144,30 @@ def main():
 
     def report_block(raw_img, current_messages):
         blocksimg = split_blocks(raw_img)
-        block_msg = classify.report_block(blocksimg)
+        block_msg, block_inf = classify.report_block(blocksimg)
         if block_msg:
-          current_messages.append({
-              "role": "user",
-              "content": f"图像块信息(x,y):{block_msg}",
-          })
-          #print('图像块信息:', block_msg)
+            current_messages.append({
+                "role": "user",
+                "content": f"图像块信息(x,y):{block_msg}",
+            })
+            print('图像块信息:', block_msg)
+        return blocksimg, block_inf
 
-    def get_tool_call(tool_calls, res):
+    def get_tool_call(tool_calls, res, vm_ext={}):
         nonlocal last_act
         #force_foreground(hwnd)
         if tool_calls:
           last_act = '[检测到工具调用] '
           check_tools(tool_calls, hwnd)
         else:
-          last_act = "[没有工具调用或调用失败] "
+          last_act = "[没有工具调用] "
         if m := no_latex_tool_call(res):
           last_act += f'严重:工具调用错误{m} '
-        if m := run_python(res):
+        if m := run_python(res, vm_ext):
           last_act += f'内嵌python执行:{m} '
         print(last_act)
 
-    def update_memory(res_array):
+    def update_memory(*res_array):
         nonlocal memory
         memory += f"步骤:{step}\n"
         for res in res_array:
@@ -167,27 +178,55 @@ def main():
         save_memory(memory)
 
     def perception_agent():
+        nonlocal last_pic
         print("=== 感知周围环境 ===")
         curr_msg = sys_prompt("perception_agent.txt")
         raw_img = send_screen(curr_msg)
+        if last_pic:
+            send_pic_diff(curr_msg, last_pic, raw_img)
         report_block(raw_img, curr_msg)
-        ok, rea, res, tool_calls = chat_with_stream(curr_msg, False)
+        ok, rea, res, _ = chat_with_stream(curr_msg, False)
         last_pic = raw_img
         return ok, res
 
     def decision_agent(perc_res):
+        nonlocal move_target, menu_target
         print("=== 制定决策 ===")
         curr_msg = sys_prompt("decision_agent.txt")
+        send_memory(curr_msg)
         curr_msg.append({
             "role": "user",
-            "content": f"你的周围情况:{perc_res}",
+            "content": f"你的周围最新情况:{perc_res}",
         })
-        send_memory(curr_msg)
-        ok, rea, res, tool_calls = chat_with_stream(curr_msg, False)
+        ok, rea, res, _ = chat_with_stream(curr_msg, False)
+        menu_target = get_section(res, "menu_target")
+        move_target = get_section(res, "move_target")
         return ok, res
 
+    # 暂时无用
+    def tile_agent(act_res, old_img):
+        print("=== 标注目标 ===")
+        curr_msg = sys_prompt("tile_agent.txt")
+        send_image(curr_msg, old_img, "这是执行动作前的画面")
+        new_img = send_screen(curr_msg, '这是执行动作后的画面')
+        send_pic_diff(curr_msg, old_img, new_img)
+        _, block_inf = report_block(new_img, curr_msg)
+        curr_msg.append({
+            "role": "user",
+            "content": f"这是操作轨迹,只是备注无需操作:{act_res}",
+        })
+        ok, rea, res, tool_calls = chat_with_stream(curr_msg)
+        if ok:
+            vm_ext = {
+                'set_tile': classify.make_tile_setter(block_inf)
+            }
+            m = run_python(res, vm_ext)
+            print(f'内嵌python执行:{m}')
+
+    # 暂时无用
     def action_agent(perc_res, deci_res):
         print("=== 执行动作 ===")
+        old_img = shot_screen(hwnd)
         curr_msg = sys_prompt("action_agent.txt")
         curr_msg.append({
             "role": "user",
@@ -200,21 +239,182 @@ def main():
         ok, rea, res, tool_calls = chat_with_stream(curr_msg)
         if ok:
             get_tool_call(tool_calls, res)
+            tile_agent(res, old_img)
         return ok, res
 
-    while True:
-        show_step()
+    def map_agent():
         ok, perc_res = perception_agent()
         if not ok:
             print("执行失败, 重试")
-            continue
+            return
         ok, deci_res = decision_agent(perc_res)
         if not ok:
             print("执行失败, 重试")
-            continue
-        ok, act_res = action_agent(perc_res, deci_res)
+            return
+        # ok, act_res = action_agent(perc_res, deci_res)
+        # if not ok:
+        #     print("执行失败, 重试")
+        #     return
+        update_memory(deci_res)
+
+    def talk_agent():
+        print("=== 收集对话 ===")
+        talk = []
+        while True:
+            curr_msg = sys_prompt("talk_agent.txt")
+            raw_img = send_screen(curr_msg)
+            ok, rea, res, tool_calls = chat_with_stream(curr_msg, True)
+            if not ok:
+                continue
+            get_tool_call(tool_calls, res)
+            talk.append(res)
+            if res.find('stop_talk') >= 0:
+                break
+        update_memory('[以下是对话内容]', *talk, '[对话结束]')
+        return '\n'.join(talk)
+
+    def menu_agent():
+        nonlocal menu_target
+        curr_msg = sys_prompt("menu_agent.txt")
+        curr_msg.append({
+            "role": "user",
+            "content": f"你的目标是:{menu_target}",
+        })
+        his = ''
+        try_count = 1
+        while True:
+            raw_img = send_screen(curr_msg)
+            ok, rea, res, tool_calls = chat_with_stream(curr_msg, True)
+            if not ok:
+                continue
+            get_tool_call(tool_calls, res)
+            his += res
+            if res.find("stop_menu") >= 0:
+                break
+            curr_msg.append({
+                "role": "user",
+                "content": f"之前执行的命令:{his},操作了{try_count}次",
+            })
+            try_count += 1
+        mt = get_section(his, 'stop_menu')
+        update_memory('[以下是操作菜单记录]', mt, '[菜单记录结束]')
+        menu_target = None
+    
+    def move_agent():
+        nonlocal move_target
+        print("=== 执行移动 ===")
+        base_msg = sys_prompt("move_agent.txt")
+        base_msg.append({
+            "role": "user",
+            "content": f"你的目标(忽略坐标):{move_target}",
+        })
+        raw_img = shot_screen(hwnd)
+        _, block_inf = classify.report_block(split_blocks(raw_img))
+        gt = classify.make_tile_getter(block_inf)
+        ts = parse_target(move_target)
+        for t in ts:
+            x, y, name = t
+            index, tname = gt(x, y)
+            img = classify.get_tile_img(index)
+            send_image(base_msg, img, f'你的目标[{name}/{tname}]图像')
+            # img.save("target.png")
+            draw_target(raw_img, x, y)
+        comp = compress_img(add_grid(raw_img))
+        comp = classify.mark_block(comp, block_inf)
+        send_image(base_msg, comp, '这是初始位置图像')
+        comp.save("map.png")
+
+        try_count = 1
+        his = ''
+        curr_msg = base_msg.copy()
+        last_img = raw_img
+        while True:
+            ok, rea, res, tool_calls = chat_with_stream(curr_msg, True)
+            if not ok:
+                continue
+            vm_ext = classify.make_block_setter(last_img)
+            get_tool_call(tool_calls, res, vm_ext)
+            his += res
+            if res.find("move_stop") >= 0:
+                break
+            curr_msg = base_msg.copy()
+            curr_msg.append({
+                "role": "user",
+                "content": f"历史操作记录:{his}, 操作了{try_count}次",
+            })
+            new_img = shot_screen(hwnd)
+            new_img = classify.mark_block(new_img, vm_ext['block_inf'])
+            send_image(curr_msg, new_img, '这是移动后的最新图像')
+            send_pic_diff(curr_msg, last_img, new_img)
+            try_count += 1
+            last_img = new_img
+        mt = get_section(his, 'move_stop')
+        update_memory('[以下是移动记录]', mt, '[移动记录结束]')
+        move_target = None
+        return his
+
+    def battle_agent():
+        print("=== 开始战斗 ===")
+        his = ''
+        last = ''
+        try_count = 1
+        while True:
+            curr_msg = sys_prompt("battle_agent.txt")
+            if his:
+                curr_msg.append({
+                    "role": "user",
+                    "content": f"战斗记录:{his}, 第{try_count}次操作",
+                })
+            raw_img = send_screen(curr_msg, '这是最新的战斗画面')
+            ok, rea, res, tool_calls = chat_with_stream(curr_msg, True)
+            his += res
+            last = res
+            if not ok:
+                continue
+            get_tool_call(tool_calls, res)
+            if res.find('stop_battle') >= 0:
+                break
+            try_count += 1
+            time.sleep(0.5)
+        update_memory('[以下是战斗报告]', last, '[战斗报告结束]')
+        return his
+
+    def work_assignment():
+        nonlocal menu_target
+        print("=== 状态判断 ===")
+        curr_msg = sys_prompt("work_assignment.txt")
+        raw_img = send_screen(curr_msg)
+        ok, rea, res, tool_calls = chat_with_stream(curr_msg, False)
         if not ok:
             print("执行失败, 重试")
+            return
+        work = json.loads(get_section(res, 'json'))
+        if work['message']:
+            print(work['message'])
+        if work.get('error', None):
+            raise Exception(f"出错了: {work['error']}")
+
+        match work['current_status']:
+            case 'talk':
+                talk_agent()
+            case 'mainmenu':
+                menu_agent() 
+            case 'tankmenu':
+                menu_agent()
+            case 'map':
+                map_agent()
+            case 'battle':
+                battle_agent()
+            case _:
+                raise Exception(f"未知的状态: {work['current_status']}")
+
+    while True:
+        show_step()
+        if move_target:
+            move_agent()
             continue
-        update_memory((deci_res))
+        if menu_target:
+            menu_agent()
+            continue
+        work_assignment()
     return

@@ -169,14 +169,49 @@ def add_grid(img: Image.Image, rows=15, cols=16) -> Image.Image:
     w, h = img.size
     cell_w = w / cols
     cell_h = h / rows
+    c = (255, 255, 255)
     # 画竖线
     for c in range(1, cols):
         x = int(c * cell_w)
-        draw.line([(x, 0), (x, h)], fill=(255, 255, 255), width=1)
+        draw.line([(x, 0), (x, h)], fill=c, width=1)
     # 画横线
     for r in range(1, rows):
         y = int(r * cell_h)
-        draw.line([(0, y), (w, y)], fill=(255, 255, 255), width=1)
+        draw.line([(0, y), (w, y)], fill=c, width=1)
+    return img
+
+
+# x/y 从 1 开始
+def draw_target(img, x, y, width=16, height=15):
+    w, h = img.size
+    cell_w = w / width
+    cell_h = h / height
+    x1 = int((x-1) * cell_w)
+    y1 = int((y-1) * cell_h)
+    x2 = int(x * cell_w)
+    y2 = int(y * cell_h)
+    draw = ImageDraw.Draw(img)
+    b = 8
+    c = (255, 0, 0)
+    draw.rectangle([x1, y1, x2, y2], outline=c, width=5)
+    draw.rectangle([x1+b, y1+b, x2-b, y2-b], outline=c, width=3)
+    return img
+
+
+def draw_block(img, x, y, width=16, height=15):
+    w, h = img.size
+    cell_w = w / width
+    cell_h = h / height
+    x1 = int((x-1) * cell_w)
+    y1 = int((y-1) * cell_h)
+    x2 = int(x * cell_w)
+    y2 = int(y * cell_h)
+    draw = ImageDraw.Draw(img)
+    b = 8
+    c = (218,165,32)
+    draw.rectangle([x1, y1, x2, y2], outline=c, width=3)
+    draw.line([(x1+b, y1+b), (x2-b, y2-b)], fill=c, width=2)
+    draw.line([(x2-b, y1+b), (x1+b, y2-b)], fill=c, width=2)
     return img
     
     
@@ -211,7 +246,7 @@ def compress_img(img: Image.Image) -> Image.Image:
 
     # 量化为16色（4bit调色板）
     img_p = img.quantize(colors=16, method=Image.Quantize.MEDIANCUT)
-    img_p.save("test.png")
+    # img_p.save("test.png")
     return img_p
 
 
@@ -509,14 +544,14 @@ def vm_push(**kwargs):
   time.sleep(0.3)
   
                   
-def run_python(txt):
+def run_python(txt, vm_funcs_ext={}):
     pattern = r"```python\s*\n(.*?)```"
     snippets = re.findall(pattern, txt, re.DOTALL)
     results = []
     vm_funcs = {
       'walk': vm_walk,
       'push': vm_push,
-    }
+    } | vm_funcs_ext
     
     for code in snippets:
         # 构建沙箱：只暴露白名单内置 + vm_funcs
@@ -543,3 +578,27 @@ def run_python(txt):
 def remove_coordinate(txt):
     pattern = r"\(\d+,\s*\d+\)"
     return re.sub(pattern, "", txt)
+
+
+def get_section(md_text: str, name: str) -> str:
+    """
+    从 Markdown 文本中提取所有指定语言的代码块内容，合并为一个字符串返回。
+    
+    :param md_text: Markdown 文档的字符串内容
+    :param name:    代码块语言标识，如 'json'、'cmd'、'python' 等（大小写不敏感）
+    :return:        所有匹配代码块的内容，块之间用换行分隔
+    """
+    pattern = re.compile(
+        r'```' + re.escape(name) + r'\s*\n(.*?)```',
+        re.IGNORECASE | re.DOTALL
+    )
+    matches = pattern.findall(md_text)
+    return '\n'.join(block.rstrip('\n') for block in matches)
+
+
+def parse_target(txt: str) -> list[tuple[float, float, str]]:
+    pattern = r'target\(\s*([+-]?\d*\.?\d+)\s*,\s*([+-]?\d*\.?\d+)\s*,\s*[\'"]([^\'"]+)[\'"]\s*\)'
+    return [
+        (float(x), float(y), name)
+        for x, y, name in re.findall(pattern, txt)
+    ]

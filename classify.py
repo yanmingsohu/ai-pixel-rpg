@@ -1,6 +1,7 @@
 ﻿import numpy as np
 import os
 import yaml
+import util
 from PIL import Image
 from pathlib import Path
 
@@ -11,6 +12,8 @@ name_map = {}
 name_map_change = -1
 name_map_file = "./tile_name_map.yaml"
 tiles_dir = "tiles"
+width = 16
+height = 15
 
 
 # 读取 tiles_dir 中的文件初始化 templates
@@ -54,6 +57,17 @@ def mapping_name(name):
     return name_map.get(name, name)
 
 
+def _update_name_map(k, v):
+    try:
+        with open(name_map_file, "r", encoding="utf-8") as f:
+            current_map = yaml.safe_load(f) or {}
+    except FileNotFoundError:
+        current_map = {}
+    current_map[k] = v
+    with open(name_map_file, "w", encoding="utf-8") as f:
+        yaml.dump(current_map, f, allow_unicode=True)
+    
+
 def classify(block):
     block = np.array(block.resize((16, 16)))
     best = None
@@ -76,16 +90,7 @@ def classify(block):
     # 将 numpy array 转回 PIL Image 再保存
     img_to_save = Image.fromarray(block)
     img_to_save.save(filepath)
-
-    try:
-        with open(name_map_file, "r", encoding="utf-8") as f:
-            current_map = yaml.safe_load(f) or {}
-    except FileNotFoundError:
-        current_map = {}
-
-    current_map[filename] = filename
-    with open(name_map_file, "w", encoding="utf-8") as f:
-        yaml.dump(current_map, f, allow_unicode=True)
+    _update_name_map(filename, filename)
     templates[filename] = block
     return None
 
@@ -93,25 +98,78 @@ def classify(block):
 def report_block(blocks):
     """
     blocks 是一个按行优先顺序排列的列表，共 16列 × 15行 = 240 个块。
-    索引 i 对应第 r 行第 c 列（均从 1 开始）。
+    索引 i 对应第 y 行第 x 列（均从 1 开始）。
     """
-    COLS = 16
-    ROWS = 15
     buf = []
+    block_inf = [None] * len(blocks)
 
-    print('图像块信息:')
     for i, b in enumerate(blocks):
         name = classify(b)
         bast = mapping_name(name)
+        block_inf[i] = name
         if bast and bast != name:
-            r = i // COLS + 1   # 行号（1-based）
-            c = i % COLS + 1    # 列号（1-based）
-            buf.append(f"({c},{r}):{bast}")
-            print('\t', f"({c},{r}):{bast}", end='')
-    print()
-    return ",".join(buf)
-    
-    
+            y = i // width + 1   # 行号（1-based）
+            x = i % width + 1    # 列号（1-based）
+            buf.append(f"({x},{y}):{bast}")
+    return ",".join(buf), block_inf
+
+
+def make_tile_setter(block_inf):
+    def set_tile(x, y, txt):
+        i = (y-1) * width + (x-1)
+        name = block_inf[int(i)]
+        old = mapping_name(name)
+        print(f"\t标注 ({x},{y}){i}: {name} - {txt} / {old}")
+        _update_name_map(name, txt)
+    return set_tile
+
+
+def make_tile_getter(block_inf):
+    def get_tile(x, y):
+        i = (y-1) * width + (x-1)
+        fname = block_inf[int(i)]
+        mname = mapping_name(fname)
+        return fname, mname
+    return get_tile
+
+
+def get_tile_img(index):
+    img = templates[index]
+    if isinstance(img, np.ndarray):
+        return Image.fromarray(img)
+    return img
+
+
+# 相对于主角位置做标注
+def make_block_setter(raw_img):
+    blocksimg = util.split_blocks(raw_img)
+    _, block_inf = report_block(blocksimg)
+    st = make_tile_setter(block_inf)
+    def _set(x, y):
+        i = (y-1) * width + (x-1)
+        fname = block_inf[int(i)]
+        name = mapping_name(fname)
+        if "障碍" in name or "墙" in name:
+            return
+        st(x, y, '(障碍)')
+        
+    return {
+        'block_up'      : lambda: _set(9, 7),
+        'block_down'    : lambda: _set(9, 9),
+        'block_left'    : lambda: _set(8, 8),
+        'block_right'   : lambda: _set(10, 8),
+        'block_inf'     : block_inf,
+    }
+
+
+def mark_block(img, block_inf):
+    for i, fname in enumerate(block_inf):
+        name = mapping_name(fname)
+        if name and ("障碍" in name or "墙" in name):
+            y = i // width + 1   # 行号（1-based）
+            x = i % width + 1    # 列号（1-based）
+            util.draw_block(img, x, y)
+    return img
 
 os.makedirs(tiles_dir, exist_ok=True)
 Path(name_map_file).touch()
