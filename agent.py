@@ -6,10 +6,10 @@ import classify
 from pathlib import Path
 from openai import OpenAI
 import time
+import re
 
 
 memory_file = "memory.txt"
-sys_pmpt = "system_prompt.txt"
 cfg = load_conf()
 window_title = cfg.get('window_title')
 MODEL = cfg.get('MODEL')
@@ -38,22 +38,28 @@ def compress_memory(memory_text: str) -> str:
     
 
 def save_memory(memory):
-    with open(memory_file, "w", encoding="utf-8") as f:
+    with open('prompt/'+ memory_file, "w", encoding="utf-8") as f:
         f.write(memory)
 
 
 def load_memory():
     memory = ""
-    Path(memory_file).touch()
-    with open(memory_file, "r", encoding="utf-8") as f:
+    Path('prompt/'+ memory_file).touch()
+    with open('prompt/'+ memory_file, "r", encoding="utf-8") as f:
         memory = f.read()
     return memory
 
 def parse_step(memory):
-    matches = re.findall(r'^步骤:(\d+)', text, re.MULTILINE)
+    matches = re.findall(r'^步骤:(\d+)', memory, re.MULTILINE)
     if not matches:
         return 0  # 或者返回 0，看你需求
     return max(map(int, matches))
+
+def sys_prompt(file):
+    current_messages = [] 
+    with open('prompt/'+ file, "r", encoding="utf-8") as f:
+        current_messages.append({ "role": "system", "content": f.read() })
+    return current_messages
 
 
 def main():
@@ -78,20 +84,11 @@ def main():
     def show_step():
         nonlocal step
         step += 1
-        print(f"\n{'='*50}")
-        print(f"[步骤 {step}] 截图中...")
-
-    def sys_prompt(file):
-        current_messages = [] 
-        with open(file, "r", encoding="utf-8") as f:
-            current_messages.append({ "role": "system", "content": f.read() })
-        return current_messages
+        print(f"\n{'='*50} [步骤 {step}]")
 
     def send_screen(curr_msg):
         raw_img = shot_screen(hwnd)
         compressed = compress_img(add_grid(raw_img))
-
-        print(f"[步骤 {step}] 发送给AI...")
         vision_message = []
                 
         vision_message.append({
@@ -132,7 +129,7 @@ def main():
         if last_act:
             current_messages.append({
                 "role": "user",
-                "content": "最后一次执行的操作:{last_act}"
+                "content": f"最后一次执行的操作:{last_act}"
             })
 
     def report_block(raw_img, current_messages):
@@ -145,45 +142,79 @@ def main():
           })
           #print('图像块信息:', block_msg)
 
-    def get_tool_call(tool_calls):
+    def get_tool_call(tool_calls, res):
         nonlocal last_act
+        #force_foreground(hwnd)
         if tool_calls:
-          last_act = '[检测到工具调用]'
-          print(last_act)
-          #force_foreground(hwnd)
+          last_act = '[检测到工具调用] '
           check_tools(tool_calls, hwnd)
         else:
-          last_act = "[没有工具调用或调用失败]"
+          last_act = "[没有工具调用或调用失败] "
         if m := no_latex_tool_call(res):
-          last_act += f'严重:工具调用错误{m}'
+          last_act += f'严重:工具调用错误{m} '
         if m := run_python(res):
-          last_act += f'内嵌python执行:{m}'
+          last_act += f'内嵌python执行:{m} '
         print(last_act)
 
-    def update_memory(res):
+    def update_memory(res_array):
         nonlocal memory
         memory += f"步骤:{step}\n"
-        memory += remove_coordinate(res) + "\n"
-        print('mem', len(memory))
+        for res in res_array:
+            memory += remove_coordinate(res) + "\n"
+        print('记忆长度:', len(memory))
         if len(memory) > MEMORY_MAX_CHARS:
             memory = compress_memory(memory)
         save_memory(memory)
 
-    while True:
-        show_step()
-        curr_msg = sys_prompt(sys_pmpt)
+    def perception_agent():
+        print("=== 感知周围环境 ===")
+        curr_msg = sys_prompt("perception_agent.txt")
         raw_img = send_screen(curr_msg)
-        send_memory(curr_msg)
         report_block(raw_img, curr_msg)
-        
+        ok, rea, res, tool_calls = chat_with_stream(curr_msg, False)
+        last_pic = raw_img
+        return ok, res
+
+    def decision_agent(perc_res):
+        print("=== 制定决策 ===")
+        curr_msg = sys_prompt("decision_agent.txt")
+        curr_msg.append({
+            "role": "user",
+            "content": f"你的周围情况:{perc_res}",
+        })
+        send_memory(curr_msg)
+        ok, rea, res, tool_calls = chat_with_stream(curr_msg, False)
+        return ok, res
+
+    def action_agent(perc_res, deci_res):
+        print("=== 执行动作 ===")
+        curr_msg = sys_prompt("action_agent.txt")
+        curr_msg.append({
+            "role": "user",
+            "content": f"你的周围情况:{perc_res}",
+        })
+        curr_msg.append({
+            "role": "user",
+            "content": f"你的决策命令:{deci_res}",
+        })
         ok, rea, res, tool_calls = chat_with_stream(curr_msg)
         if ok:
-            get_tool_call(tool_calls)
-            update_memory(res)
-        else:
-            print("模型调用失败")
-            time.Sleep(1)
-            continue
+            get_tool_call(tool_calls, res)
+        return ok, res
 
-        last_pic = raw_img
+    while True:
+        show_step()
+        ok, perc_res = perception_agent()
+        if not ok:
+            print("执行失败, 重试")
+            continue
+        ok, deci_res = decision_agent(perc_res)
+        if not ok:
+            print("执行失败, 重试")
+            continue
+        ok, act_res = action_agent(perc_res, deci_res)
+        if not ok:
+            print("执行失败, 重试")
+            continue
+        update_memory((deci_res))
     return

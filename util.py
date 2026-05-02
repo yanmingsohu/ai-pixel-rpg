@@ -385,6 +385,7 @@ def dict_to_ns(d: dict) -> SimpleNamespace:
     
 def chat_with_stream(
     messages: list[dict],
+    hasTool=True,
 ) -> tuple[bool, str, str, list]:
     """
     流式调用 OpenAI 兼容 API，实时回显思考和应答，完成后清除回显。
@@ -418,7 +419,7 @@ def chat_with_stream(
             model=MODEL,
             messages=messages,
             stream=True,
-            tools=TOOLS,
+            tools=TOOLS if hasTool else None,
             tool_choice="auto",
         )
         serr = Console(file=sys.stderr)
@@ -497,10 +498,10 @@ def _safe_builtins():
                 "sorted","sum","min","max","abs","round","isinstance","type"]}
                 
                 
-def vm_walk(dir, steps):
+def vm_walk(direction, steps):
   for i in range(0, steps):
-    print(f"[执行移动] {dir}")
-    _press_once(0, dir)
+    print(f"[执行移动] {direction}")
+    _press_once(0, direction)
     time.sleep(0.3)
   
 def vm_push(**kwargs):
@@ -532,9 +533,9 @@ def run_python(txt):
         try:
             with contextlib.redirect_stdout(buf):
                 exec(compile(code, "<sandbox>", "exec"), sandbox)
-            results.append(f"\n\tok, output:{buf.getvalue()}}")
+            results.append(f"\n\tok, output:{buf.getvalue()}")
         except Exception as e:
-            results.append(f"\n\terror, {type(e).__name__}: {e}; output:{buf.getvalue()}}")
+            results.append(f"\n\terror, {type(e).__name__}: {e}; output:{buf.getvalue()}")
 
     return "".join(results)
 
