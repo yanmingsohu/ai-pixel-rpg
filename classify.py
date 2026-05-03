@@ -15,6 +15,11 @@ tiles_dir = "tiles"
 width = 16
 height = 15
 
+def ___init():
+    os.makedirs(tiles_dir, exist_ok=True)
+    Path(name_map_file).touch()
+    init_templates()
+
 
 # 读取 tiles_dir 中的文件初始化 templates
 def init_templates():
@@ -171,6 +176,38 @@ def mark_block(img, block_inf):
             util.draw_block(img, x, y)
     return img
 
-os.makedirs(tiles_dir, exist_ok=True)
-Path(name_map_file).touch()
-init_templates()
+
+def compute_target_coor(block_inf):
+    tar_coors = []
+    ox = 0
+    oy = 0
+    def walk(direction, steps):
+        nonlocal ox, oy
+        util.vm_walk(direction, steps)
+        
+    def push(**kwargs):
+        nonlocal ox, oy
+        util.vm_push(**kwargs)
+
+    def draw(img):
+        nonlocal ox, oy, tar_coors
+        for tx, ty in tar_coors:
+            x = tx + ox
+            y = ty + oy
+            mark_block(img, block_inf)
+
+    def add(x, y):
+        nonlocal tar_coors
+        tar_coors.push((x, y))
+
+    return {
+        'vm': {
+            'walk': walk,
+            'push': push,
+        },
+        'draw': draw,
+        'add_target': add,
+    }
+
+
+___init()

@@ -368,12 +368,11 @@ def apply_push(win_handel: int, params: dict):
 
 # ─── AI 对话 ──────────────────────────────────────────────────────────────────
 
-def check_tools(tool_calls, win_handel: int):
-    """
-    检查AI应答中的工具调用，提取 push 参数并执行按键操作。
-    :param resp_message: client.chat.completions 返回的 message 对象
-    :param win_handel:   窗口句柄
-    """
+def check_tools(tool_calls, win_handel: int, vm_funcs_ext={}):
+    vm = {
+        'walk': vm_walk,
+        'push': vm_push,
+    } | vm_funcs_ext
 
     for tc in tool_calls:
         fn = tc['function']['name']
@@ -383,18 +382,11 @@ def check_tools(tool_calls, win_handel: int):
             print(f"[警告] 无法解析工具参数: {tc['function']['arguments']}")
             continue
 
-        if fn == 'push':
-          print(f"[执行按键] {params}")
-          apply_push(win_handel, params)
-          
-        if fn == 'walk':
-          params = json.loads(tc['function']['arguments'])
-          dir = params['direction']
-          steps = params['steps']
-          for i in range(0, steps):
-            print(f"[执行移动] {dir}")
-            _press_once(0, dir)
-            time.sleep(0.3)
+        func = vm.get(fn, None)
+        if func:
+            func(**params)
+        else:
+            print(f"[不存在的工具 {fn}]")
 
 
 def ctrl_c(func):
