@@ -116,3 +116,12 @@ class DesktopWindow:
 				
 				self._bg.paste(image, (x, y))  # 像素级合成到背景
 				self._photo.paste(self._bg)    # 整体刷新到画布
+    
+    
+_default_window = None
+
+def showPic(image, x=0, y=0, s=1):
+  global _default_window
+  if not _default_window:
+    _default_window = DesktopWindow('Image')
+  _default_window.draw(image, x, y, s)

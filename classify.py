@@ -84,22 +84,11 @@ def _rebuild_cache():
     _templates_cache = np.stack([
         v.flatten() for v in templates.values()
     ])  # (N, 256)
-
-
-def classify(block):
+    
+    
+def reg_new_tile(block, tilename=None):
     global _templates_cache
     block = np.array(block.resize((16, 16)))
-    flat = block.flatten()
-
-    if len(templates) > 0:
-      if _templates_cache is None:
-          _rebuild_cache()
-      scores = (_templates_cache == flat).mean(axis=1)  # (N,)
-      best_idx = np.argmax(scores)
-      best_score = scores[best_idx]
-      if best_score >= 0.6:
-          return list(templates.keys())[best_idx]
-
     # 没有任何匹配：将块存入 tiles/ 目录
     existing = len(os.listdir("tiles"))
     filename = f"{existing:04d}.bmp"
@@ -108,13 +97,49 @@ def classify(block):
     # 将 numpy array 转回 PIL Image 再保存
     img_to_save = Image.fromarray(block)
     img_to_save.save(filepath)
-    _update_name_map(filename, filename)
+    if not tilename:
+        tilename = filename
+    _update_name_map(filename, tilename)
     templates[filename] = block
     _templates_cache = None
+    return filename
+
+
+def classify(block):
+    global _templates_cache
+    block = np.array(block.resize((16, 16)))
+    flat = block.flatten()
+    if len(templates) > 0:
+      if _templates_cache is None:
+          _rebuild_cache()
+      scores = (_templates_cache == flat).mean(axis=1)  # (N,)
+      best_idx = np.argmax(scores)
+      best_score = scores[best_idx]
+      if best_score >= 0.6:
+          return list(templates.keys())[best_idx]
     return None
 
+    
+def make_scene(blocks, x, y):
+    block_w, block_h = blocks[0].size  # PIL Image: size = (w, h)
+    canvas = Image.new("RGB", (block_w * 3, block_h * 3), (0, 0, 0))
+    for dy in range(-1, 2):
+        for dx in range(-1, 2):
+            src_x = x + dx  # 1-based
+            src_y = y + dy  # 1-based
+            if src_x < 1 or src_x > WIDTH or src_y < 1 or src_y > HEIGHT:
+                continue
 
-def report_block(blocks):
+            i = (src_y - 1) * WIDTH + (src_x - 1)
+            block = blocks[i]
+            paste_x = (dx + 1) * block_w
+            paste_y = (dy + 1) * block_h
+            canvas.paste(block, (paste_x, paste_y))
+    return canvas
+
+
+# pic_agent 可以是空函数
+def report_block(blocks, pic_agent):
     """
     blocks 是一个按行优先顺序排列的列表，共 16列 × 15行 = 240 个块。
     索引 i 对应第 y 行第 x 列（均从 1 开始）。
@@ -122,23 +147,32 @@ def report_block(blocks):
     buf = []
     block_inf = [None] * len(blocks)
     for i, b in enumerate(blocks):
+        y = i // WIDTH + 1   # 行号（1-based）
+        x = i % WIDTH + 1    # 列号（1-based）
         name = classify(b)
-        bast = mapping_name(name)
+        if not name:  
+          s = make_scene(blocks, x, y)
+          best = pic_agent(b, s)
+          name = reg_new_tile(b, best)
+        else:
+          best = mapping_name(name)
         block_inf[i] = name
-        if bast and bast != name:
-            y = i // WIDTH + 1   # 行号（1-based）
-            x = i % WIDTH + 1    # 列号（1-based）
-            buf.append(f"({x},{y}):{bast}")
+        if best and best != name:
+            buf.append(f"({x},{y}):{best}")
     return ",".join(buf), block_inf
 
 
 def make_tile_setter(block_inf):
+    # 把txt放在已有标注的前面
     def set_tile(x, y, txt):
         i = (y-1) * WIDTH + (x-1)
         name = block_inf[int(i)]
         old = mapping_name(name)
         print(f"\t标注 ({x},{y}){i}: {name} - {txt} / {old}")
-        _update_name_map(name, txt)
+        if old != name:
+          _update_name_map(name, txt+' '+old)
+        else:
+          _update_name_map(name, txt)
     return set_tile
 
 
@@ -161,7 +195,7 @@ def get_tile_img(index):
 # 相对于主角位置做标注
 def make_block_setter(raw_img):
     blocksimg = util.split_blocks(raw_img)
-    _, block_inf = report_block(blocksimg)
+    _, block_inf = report_block(blocksimg, doNothingReturnNone)
     st = make_tile_setter(block_inf)
     def _set(x, y, isblock):
         i = (y-1) * WIDTH + (x-1)
@@ -270,12 +304,16 @@ def move_draw_target(oldimg, newimg, targetArr):
     y = int(y / (h // HEIGHT))
     for i, (tx, ty, name) in enumerate(targetArr):
       nx, ny, name = targetArr[i] = (tx + x, ty + y, name)
-      print(name, nx, ny, '/', tx, ty, '/', x, y)
+      # print(name, nx, ny, '/', tx, ty, '/', x, y)
       if nx < 1 or nx > WIDTH or ny < 1 or ny > HEIGHT:
           msg += f'有一个目标({name})移出画面外,'
       else:
           util.draw_target(newimg, int(nx), int(ny))
     return msg
 
+
 #########
 ___init()
+
+def doNothingReturnNone(*args, **kwargs):
+    pass

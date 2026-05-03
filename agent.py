@@ -48,17 +48,54 @@ def load_memory():
         memory = f.read()
     return memory
 
+
 def parse_step(memory):
     matches = re.findall(r'^步骤:(\d+)', memory, re.MULTILINE)
     if not matches:
         return 0  # 或者返回 0，看你需求
     return max(map(int, matches))
 
+
 def sys_prompt(file):
     current_messages = [] 
     with open('prompt/'+ file, "r", encoding="utf-8") as f:
         current_messages.append({ "role": "system", "content": f.read() })
     return current_messages
+
+
+def pic_agent(img, scene=None):
+    gui.showPic(img)
+    curr_msg = sys_prompt("pic_agent.txt")
+    if scene:
+        curr_msg.append(create_image_msg(scene, "这是物体所在的环境"))
+        gui.showPic(scene, 50)
+    curr_msg.append(create_image_msg(img, "这是你要分辨的物体"))
+    r = util.chat(curr_msg)
+    w = util.get_section(r, 'what')
+    if 'unknow' in w:
+        print(r)
+        return None
+    print(f"\t识别到 {w}")
+    return w
+
+
+def create_image_msg(img, msg):
+    return {
+        "role": "user",
+        "content": [
+            {
+                "type": "image_url",
+                "image_url": {
+                    "url": util.img_to_url(img),
+                    "detail": "low"
+                }
+            },
+            {
+                "type": "text",
+                "text": msg,
+            }
+        ]
+    }
 
 
 def main():
@@ -74,7 +111,6 @@ def main():
     hwnd = util.get_win_handel(window_title)
     print(f"[启动] 找到窗口句柄: {hwnd}")
 
-    window = gui.DesktopWindow('Image')
     # 记忆字符串（纯文本，逐步追加AI的操作描述）
     memory = load_memory()
     step = parse_step(memory)
@@ -87,34 +123,16 @@ def main():
         nonlocal step
         step += 1
         print(f"\n{'='*50} [步骤 {step}]")
-
-    def create_image_msg(img, msg):
-        return {
-            "role": "user",
-            "content": [
-                {
-                    "type": "image_url",
-                    "image_url": {
-                        "url": util.img_to_url(img),
-                        "detail": "low"
-                    }
-                },
-                {
-                    "type": "text",
-                    "text": msg,
-                }
-            ]
-        }
     
     def send_image(curr_msg, img, msg):
         curr_msg.append(create_image_msg(img, msg))
 
     def send_screen(curr_msg, pic_msg='以上是当前游戏画面', show=False):
         raw_img = util.shot_screen(hwnd)
-        compressed = util.compress_img(util.add_grid(raw_img))
+        compressed = util.add_grid(raw_img)
         send_image(curr_msg, compressed, pic_msg)
         if show:
-            window.draw(compressed)
+            gui.showPic(compressed)
         return raw_img
 
     def send_pic_diff(current_messages, a, b):
@@ -144,7 +162,7 @@ def main():
 
     def report_block(raw_img, current_messages):
         blocksimg = util.split_blocks(raw_img)
-        block_msg, block_inf = classify.report_block(blocksimg)
+        block_msg, block_inf = classify.report_block(blocksimg, report_block)
         if block_msg:
             current_messages.append({
                 "role": "user",
@@ -181,22 +199,25 @@ def main():
         nonlocal last_pic
         print("=== 感知周围环境 ===")
         raw_img = util.shot_screen(hwnd)
-        block_msg, block_inf = classify.report_block(util.split_blocks(raw_img))
+        img = raw_img.copy()
+        block_msg, block_inf = classify.report_block(util.split_blocks(raw_img), pic_agent)
         classify.mark_block(raw_img, block_inf)
-        compressed = util.compress_img(util.add_grid(raw_img))
+        # util.draw_coordinate(img)
+        img = util.add_grid(img)
+        gui.showPic(img)
         
         curr_msg = sys_prompt("perception_agent.txt")
         if last_pic:
             send_pic_diff(curr_msg, last_pic, raw_img)
-        send_image(curr_msg, compressed, "以上是当前游戏画面")
+        send_image(curr_msg, img, "以上是当前游戏画面")
         if block_msg:
+            print(block_msg)
             curr_msg.append({
                 "role": "user",
                 "content": f"图像块信息(x,y):{block_msg}",
             })
         ok, rea, res, _ = util.chat_with_stream(curr_msg, False)
         last_pic = raw_img
-        window.draw(compressed)
         return ok, res
 
     def decision_agent(perc_res):
@@ -317,7 +338,7 @@ def main():
             "content": f"你的目标(忽略坐标):{move_target}",
         })
         raw_img = util.shot_screen(hwnd)
-        _, block_inf = classify.report_block(util.split_blocks(raw_img))
+        _, block_inf = classify.report_block(util.split_blocks(raw_img), pic_agent)
         gt = classify.make_tile_getter(block_inf)
         ts = util.parse_target(move_target)
         for i, t in enumerate(ts):
@@ -325,7 +346,7 @@ def main():
             index, tname = gt(x, y)
             img = classify.get_tile_img(index)
             send_image(base_msg, img, f'你的目标[{name}/{tname}]图像')
-            window.draw(img, i*40, 530, 4)
+            gui.showPic(img, i*40, 530, 4)
 
         try_count = 1
         his = ''
@@ -333,8 +354,8 @@ def main():
         last_img = raw_img
         while True:
             curr_msg = base_msg.copy()
-            if try_count>1:
-                send_image(curr_msg, last_img, f'这是第{try_count-1}次操作前的图像')
+            # if try_count>1:
+            #     send_image(curr_msg, last_img, f'这是第{try_count-1}次操作前的图像')
             curr_msg.append({
                 "role": "user",
                 "content": f"历史操作记录:{his}, 操作了{try_count}次",
@@ -345,7 +366,8 @@ def main():
             changemsg = classify.move_draw_target(last_raw_img, new_img, ts)
             classify.mark_block(new_img, vm_ext['block_inf'])
             util.add_grid(new_img)
-            window.draw(new_img)
+            new_img = util.blackening(new_img, ts)
+            gui.showPic(new_img)
             send_image(curr_msg, new_img, f'这是最新图像,{changemsg}')
             send_pic_diff(curr_msg, last_raw_img, new_raw_img)
             if changemsg:

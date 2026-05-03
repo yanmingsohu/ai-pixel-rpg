@@ -15,5 +15,7 @@ timg.save("target1.png")
 blocksimg = util.split_blocks(raw_img)
 _, block_inf = classify.report_block(blocksimg)
 timg = classify.mark_block(timg, block_inf)
-
 timg.save("target2.png")
+
+cimg = util.draw_coordinate(raw_img.copy())
+cimg.save("target3.png")

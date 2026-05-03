@@ -17,7 +17,7 @@ import win32process
 import re
 import sys
 import contextlib
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 import io
 import requests
 from openai import OpenAI
@@ -181,15 +181,15 @@ def add_grid(img: Image.Image, rows=15, cols=16) -> Image.Image:
     w, h = img.size
     cell_w = w / cols
     cell_h = h / rows
-    c = (255, 255, 255)
+    cl = (255, 255, 255)
     # 画竖线
     for c in range(1, cols):
         x = int(c * cell_w)
-        draw.line([(x, 0), (x, h)], fill=c, width=1)
+        draw.line([(x, 0), (x, h)], fill=cl, width=1)
     # 画横线
     for r in range(1, rows):
         y = int(r * cell_h)
-        draw.line([(0, y), (w, y)], fill=c, width=1)
+        draw.line([(0, y), (w, y)], fill=cl, width=1)
     return img
 
 
@@ -224,6 +224,33 @@ def draw_block(img, x, y, width=16, height=15):
     draw.rectangle([x1, y1, x2, y2], outline=c, width=3)
     draw.line([(x1+b, y1+b), (x2-b, y2-b)], fill=c, width=2)
     draw.line([(x2-b, y1+b), (x1+b, y2-b)], fill=c, width=2)
+    return img
+
+
+def draw_coordinate(img, width=16, height=15):
+    draw = ImageDraw.Draw(img)
+    img_w, img_h = img.size
+    cell_w = img_w / width
+    cell_h = img_h / height
+    font_size = 10
+
+    font = ImageFont.truetype("truetype/dejavu/DejaVuSansMono.ttf", font_size)
+
+    for row in range(height):
+        for col in range(width):
+            label = f"{col+1},{row+1}"
+            # 格子中心
+            cx = col * cell_w + cell_w / 2
+            cy = row * cell_h + cell_h / 2 + 4
+            bbox = draw.textbbox((0, 0), label, font=font)
+            text_w = bbox[2] - bbox[0]
+            text_h = bbox[3] - bbox[1]
+            draw.text(
+                (cx - text_w / 2, cy - text_h / 2),
+                label,
+                fill=(255, 255, 255),
+                font=font
+            )
     return img
     
     
@@ -286,6 +313,32 @@ def image_diff(img1: Image.Image, img2: Image.Image):
 
     diff = np.mean(np.abs(a - b)) / 255.0
     return diff  # 0 = 完全相同，1 = 完全不同
+
+
+def blackening(img, coords, mx=9, my=8, GRID_H=15, GRID_W=16):
+    cell_w = img.width // GRID_W
+    cell_h = img.height // GRID_H
+    if not coords:
+        return img
+    # 找出索引的边界框，外扩1格
+    xs = [x for x, y, _ in coords] + [mx]
+    ys = [y for x, y, _ in coords] + [my]
+    x_min = max(1,       min(xs) - 1)
+    x_max = min(16,      max(xs) + 1)
+    y_min = max(1,       min(ys) - 1)
+    y_max = min(15,      max(ys) + 1)
+
+    # 转像素（1-based → 0-based）
+    px_x_min = (x_min - 1) * cell_w
+    px_x_max = x_max * cell_w
+    px_y_min = (y_min - 1) * cell_h
+    px_y_max = y_max * cell_h
+    # 保留区域裁剪，其余涂黑
+    result = Image.new("RGB", img.size, (0, 0, 0))
+    region = img.crop((px_x_min, px_y_min, px_x_max, px_y_max))
+    result.paste(region, (px_x_min, px_y_min))
+    return result
+
 # ─── 按键控制 ─────────────────────────────────────────────────────────────────
 
 # 用于管理"连按"线程的字典 {key_name: threading.Event}
@@ -420,6 +473,14 @@ def dict_to_ns(d: dict) -> SimpleNamespace:
     for k, v in d.items():
         setattr(ns, k, dict_to_ns(v) if isinstance(v, dict) else v)
     return ns
+
+
+def chat(messages):
+    response = client.chat.completions.create(
+        model=MODEL,
+        messages=messages
+    )
+    return response.choices[0].message.content
     
     
 def chat_with_stream(
@@ -603,6 +664,9 @@ def get_section(md_text: str, name: str) -> str:
 def parse_target(txt: str) -> list[tuple[float, float, str]]:
     pattern = r'target\(\s*([+-]?\d*\.?\d+)\s*,\s*([+-]?\d*\.?\d+)\s*,\s*[\'"]([^\'"]+)[\'"]\s*\)'
     return [
-        (float(x), float(y), name)
+        (int(x), int(y), name)
         for x, y, name in re.findall(pattern, txt)
     ]
+    
+    
+    
