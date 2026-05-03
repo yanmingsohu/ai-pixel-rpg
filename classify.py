@@ -4,6 +4,9 @@ import yaml
 import util
 from PIL import Image
 from pathlib import Path
+from types import SimpleNamespace
+import cv2
+
 
 templates = {
     #"player": img1,...
@@ -14,6 +17,7 @@ name_map_file = "./tile_name_map.yaml"
 tiles_dir = "tiles"
 width = 16
 height = 15
+_templates_cache: np.ndarray | None = None  # (N, 256)
 
 def ___init():
     os.makedirs(tiles_dir, exist_ok=True)
@@ -27,15 +31,7 @@ def init_templates():
     for fname in os.listdir(tiles_dir):
         if fname.lower().endswith('.bmp'):
             img = Image.open(os.path.join(tiles_dir, fname)).resize((16, 16))
-            templates[fname] = img
-  
-
-def pixel_match(a, b):
-    a = np.array(a)
-    b = np.array(b)
-    same = np.sum(a == b)
-    total = a.size
-    return same / total
+            templates[fname] = np.array(img)
 
 
 def mapping_name(name):
@@ -73,19 +69,37 @@ def _update_name_map(k, v):
         yaml.dump(current_map, f, allow_unicode=True)
     
 
+# 用整块比较代替
+def pixel_match(a, b):
+    a = np.array(a)
+    b = np.array(b)
+    same = np.sum(a == b)
+    total = a.size
+    return same / total
+
+
+def _rebuild_cache():
+    global _templates_cache
+    _templates_cache = np.stack([
+        v.flatten() for v in templates.values()
+    ])  # (N, 256)
+
+
 def classify(block):
+    global _templates_cache
     block = np.array(block.resize((16, 16)))
-    best = None
-    best_score = 0.6
-    for name, temp in templates.items():
-        temp = np.array(temp)
-        score = pixel_match(block, temp)
-        if score >= best_score:
-            best_score = score
-            best = name
-    
-    if best is not None:
-        return best
+    flat = block.flatten()
+
+    if _templates_cache is None:
+        _rebuild_cache()
+
+    scores = (_templates_cache == flat).mean(axis=1)  # (N,)
+
+    best_idx = np.argmax(scores)
+    best_score = scores[best_idx]
+
+    if best_score >= 0.6:
+        return list(templates.keys())[best_idx]
 
     # 没有任何匹配：将块存入 tiles/ 目录
     existing = len(os.listdir("tiles"))
@@ -97,6 +111,7 @@ def classify(block):
     img_to_save.save(filepath)
     _update_name_map(filename, filename)
     templates[filename] = block
+    _templates_cache = None
     return None
 
 
@@ -107,7 +122,6 @@ def report_block(blocks):
     """
     buf = []
     block_inf = [None] * len(blocks)
-
     for i, b in enumerate(blocks):
         name = classify(b)
         bast = mapping_name(name)
@@ -177,16 +191,28 @@ def mark_block(img, block_inf):
     return img
 
 
-def compute_target_coor(block_inf):
+# 这个方法无效, 如果玩家向右走但是遇到障碍, 标记却移动!
+def compute_target_coor():
     tar_coors = []
     ox = 0
     oy = 0
     def walk(direction, steps):
         nonlocal ox, oy
+        match direction:
+            case 'up':
+                oy += steps
+            case 'down':
+                oy -= steps
+            case 'left':
+                ox += steps
+            case 'down':
+                ox -= steps
         util.vm_walk(direction, steps)
         
     def push(**kwargs):
         nonlocal ox, oy
+        ox += direction.get("left", 0) - direction.get("right", 0)
+        oy += direction.get("up",   0) - direction.get("down",  0)
         util.vm_push(**kwargs)
 
     def draw(img):
@@ -194,20 +220,40 @@ def compute_target_coor(block_inf):
         for tx, ty in tar_coors:
             x = tx + ox
             y = ty + oy
-            mark_block(img, block_inf)
+            util.draw_target(img, x, y)
 
     def add(x, y):
         nonlocal tar_coors
-        tar_coors.push((x, y))
+        tar_coors.append((x, y))
 
-    return {
+    return SimpleNamespace(**{
         'vm': {
             'walk': walk,
             'push': push,
         },
         'draw': draw,
         'add_target': add,
-    }
+    })
 
 
+def _to_ndarry(img):
+    return 
+
+
+def detect_offset_phase(img1, img2) -> tuple[int, int]:
+    """相位相关法，返回浮点偏移（亚像素）"""
+    gray1 = np.array(img1.convert("L")).astype(np.float32)
+    gray2 = np.array(img2.convert("L")).astype(np.float32)
+
+    # hanningWindow 减少边缘伪影
+    shift, response = cv2.phaseCorrelate(gray1, gray2)
+    # shift = (dx, dy)，response 是置信度（越接近1越好）
+    
+    if response < 0.1:
+        return None  # 置信度太低
+    
+    return (int(shift[0]), int(shift[1]))  # (dx, dy) 浮点数
+
+
+#########
 ___init()
