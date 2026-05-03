@@ -34,8 +34,20 @@ from rich import box
 from types import SimpleNamespace
 from ctypes import windll
 from tools_def import TOOLS
+from contextlib import contextmanager
 
 user32 = windll.user32
+
+
+# 测试函数执行时间
+# with timer("report_block"): 包围
+@contextmanager
+def timer(label=""):
+    t0 = time.perf_counter()
+    yield
+    ms = (time.perf_counter() - t0) * 1000
+    print(f"{label}: {ms:.3f} ms")
+    
 
 # ─── 扩展键标志 ───────────────────────────────────────────────────────────────
 # 方向键/Home/End等是扩展键，PostMessage WM_KEYDOWN 的 lParam 需要带 KF_EXTENDED
