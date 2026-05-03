@@ -6,6 +6,7 @@ from PIL import Image
 from pathlib import Path
 from types import SimpleNamespace
 import cv2
+import math
 
 
 templates = {
@@ -15,8 +16,8 @@ name_map = {}
 name_map_change = -1
 name_map_file = "./tile_name_map.yaml"
 tiles_dir = "tiles"
-width = 16
-height = 15
+WIDTH = 16
+HEIGHT = 15
 _templates_cache: np.ndarray | None = None  # (N, 256)
 
 def ___init():
@@ -90,16 +91,14 @@ def classify(block):
     block = np.array(block.resize((16, 16)))
     flat = block.flatten()
 
-    if _templates_cache is None:
-        _rebuild_cache()
-
-    scores = (_templates_cache == flat).mean(axis=1)  # (N,)
-
-    best_idx = np.argmax(scores)
-    best_score = scores[best_idx]
-
-    if best_score >= 0.6:
-        return list(templates.keys())[best_idx]
+    if len(templates) > 0:
+      if _templates_cache is None:
+          _rebuild_cache()
+      scores = (_templates_cache == flat).mean(axis=1)  # (N,)
+      best_idx = np.argmax(scores)
+      best_score = scores[best_idx]
+      if best_score >= 0.6:
+          return list(templates.keys())[best_idx]
 
     # 没有任何匹配：将块存入 tiles/ 目录
     existing = len(os.listdir("tiles"))
@@ -127,15 +126,15 @@ def report_block(blocks):
         bast = mapping_name(name)
         block_inf[i] = name
         if bast and bast != name:
-            y = i // width + 1   # 行号（1-based）
-            x = i % width + 1    # 列号（1-based）
+            y = i // WIDTH + 1   # 行号（1-based）
+            x = i % WIDTH + 1    # 列号（1-based）
             buf.append(f"({x},{y}):{bast}")
     return ",".join(buf), block_inf
 
 
 def make_tile_setter(block_inf):
     def set_tile(x, y, txt):
-        i = (y-1) * width + (x-1)
+        i = (y-1) * WIDTH + (x-1)
         name = block_inf[int(i)]
         old = mapping_name(name)
         print(f"\t标注 ({x},{y}){i}: {name} - {txt} / {old}")
@@ -145,7 +144,7 @@ def make_tile_setter(block_inf):
 
 def make_tile_getter(block_inf):
     def get_tile(x, y):
-        i = (y-1) * width + (x-1)
+        i = (y-1) * WIDTH + (x-1)
         fname = block_inf[int(i)]
         mname = mapping_name(fname)
         return fname, mname
@@ -164,20 +163,24 @@ def make_block_setter(raw_img):
     blocksimg = util.split_blocks(raw_img)
     _, block_inf = report_block(blocksimg)
     st = make_tile_setter(block_inf)
-    def _set(x, y):
-        i = (y-1) * width + (x-1)
+    def _set(x, y, isblock):
+        i = (y-1) * WIDTH + (x-1)
         fname = block_inf[int(i)]
         name = mapping_name(fname)
-        if "障碍" in name or "墙" in name:
-            return
-        st(x, y, '(障碍)')
+        if isblock:
+          if "障碍" in name or "墙" in name:
+              return
+          st(x, y, '(障碍)')
+        else:
+          if "障碍" in name or "墙" in name:
+              st(x, y, '地板')
         
     return {
-        'block_up'      : lambda: _set(9, 7),
-        'block_down'    : lambda: _set(9, 9),
-        'block_left'    : lambda: _set(8, 8),
-        'block_right'   : lambda: _set(10, 8),
-        'block_inf'     : block_inf,
+        'mark_up'      : lambda B: _set(9, 7, B),
+        'mark_down'    : lambda B: _set(9, 9, B),
+        'mark_left'    : lambda B: _set(8, 8, B),
+        'mark_right'   : lambda B: _set(10, 8, B),
+        'block_inf'    : block_inf,
     }
 
 
@@ -185,8 +188,8 @@ def mark_block(img, block_inf):
     for i, fname in enumerate(block_inf):
         name = mapping_name(fname)
         if name and ("障碍" in name or "墙" in name):
-            y = i // width + 1   # 行号（1-based）
-            x = i % width + 1    # 列号（1-based）
+            y = i // WIDTH + 1   # 行号（1-based）
+            x = i % WIDTH + 1    # 列号（1-based）
             util.draw_block(img, x, y)
     return img
 
@@ -236,11 +239,11 @@ def compute_target_coor():
     })
 
 
-def _to_ndarry(img):
-    return 
+def round_away(x):
+    return math.ceil(abs(x)) * (1 if x >= 0 else -1)
 
 
-def detect_offset_phase(img1, img2) -> tuple[int, int]:
+def detect_offset_phase(img1, img2):
     """相位相关法，返回浮点偏移（亚像素）"""
     gray1 = np.array(img1.convert("L")).astype(np.float32)
     gray2 = np.array(img2.convert("L")).astype(np.float32)
@@ -248,12 +251,31 @@ def detect_offset_phase(img1, img2) -> tuple[int, int]:
     # hanningWindow 减少边缘伪影
     shift, response = cv2.phaseCorrelate(gray1, gray2)
     # shift = (dx, dy)，response 是置信度（越接近1越好）
-    
-    if response < 0.1:
-        return None  # 置信度太低
-    
-    return (int(shift[0]), int(shift[1]))  # (dx, dy) 浮点数
+    return response, round_away(shift[0]), round_away(shift[1])
 
+        
+# 在 newimg 上绘制
+def move_draw_target(oldimg, newimg, targetArr):
+    msg = ''
+    if oldimg.size != oldimg.size:
+      raise Exception("图像尺寸不一致")
+    response, x, y = detect_offset_phase(oldimg, newimg)
+    if response < 0.1:
+        return "画面剧烈变化,进入了新场景"
+    if x==0 and y == 0:
+        msg = "画面没有变化,"
+    
+    w, h = oldimg.size
+    x = int(x / (w // WIDTH))
+    y = int(y / (h // HEIGHT))
+    for i, (tx, ty, name) in enumerate(targetArr):
+      nx, ny, name = targetArr[i] = (tx + x, ty + y, name)
+      print(name, nx, ny, '/', tx, ty, '/', x, y)
+      if nx < 1 or nx > WIDTH or ny < 1 or ny > HEIGHT:
+          msg += f'有一个目标({name})移出画面外,'
+      else:
+          util.draw_target(newimg, int(nx), int(ny))
+    return msg
 
 #########
 ___init()

@@ -72,7 +72,7 @@ class DesktopWindow:
 				self._image_item: int | None = None
 				self._bg: Image.Image | None = None
 
-				self._root.protocol("WM_DELETE_WINDOW", self.close)
+				self._root.protocol("WM_DELETE_WINDOW", self._root.withdraw)
 				self._root.bind("<Configure>", self._on_move)
 				self._root.configure(bg="black")
 				self._canvas.configure(bg="black")
@@ -86,7 +86,6 @@ class DesktopWindow:
 		# ------------------------------------------------------------------
 
 		def close(self) -> None:
-				return
 				"""关闭并销毁窗口。"""
 				try:
 						self._root.after(0, self._root.destroy)

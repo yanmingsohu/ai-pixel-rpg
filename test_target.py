@@ -6,6 +6,7 @@ window_title = cfg.get('window_title')
 
 hwnd = util.get_win_handel(window_title)
 raw_img = util.shot_screen(hwnd)
+raw_img.save('target0.png')
 
 compressed = util.compress_img(util.add_grid(raw_img))
 timg = util.draw_target(compressed, 9, 8)

@@ -109,10 +109,12 @@ def main():
     def send_image(curr_msg, img, msg):
         curr_msg.append(create_image_msg(img, msg))
 
-    def send_screen(curr_msg, pic_msg='以上是当前游戏画面截图'):
+    def send_screen(curr_msg, pic_msg='以上是当前游戏画面', show=False):
         raw_img = util.shot_screen(hwnd)
         compressed = util.compress_img(util.add_grid(raw_img))
         send_image(curr_msg, compressed, pic_msg)
+        if show:
+            window.draw(compressed)
         return raw_img
 
     def send_pic_diff(current_messages, a, b):
@@ -178,13 +180,23 @@ def main():
     def perception_agent():
         nonlocal last_pic
         print("=== 感知周围环境 ===")
+        raw_img = util.shot_screen(hwnd)
+        block_msg, block_inf = classify.report_block(util.split_blocks(raw_img))
+        classify.mark_block(raw_img, block_inf)
+        compressed = util.compress_img(util.add_grid(raw_img))
+        
         curr_msg = sys_prompt("perception_agent.txt")
-        raw_img = send_screen(curr_msg)
         if last_pic:
             send_pic_diff(curr_msg, last_pic, raw_img)
-        report_block(raw_img, curr_msg)
+        send_image(curr_msg, compressed, "以上是当前游戏画面")
+        if block_msg:
+            curr_msg.append({
+                "role": "user",
+                "content": f"图像块信息(x,y):{block_msg}",
+            })
         ok, rea, res, _ = util.chat_with_stream(curr_msg, False)
         last_pic = raw_img
+        window.draw(compressed)
         return ok, res
 
     def decision_agent(perc_res):
@@ -313,36 +325,43 @@ def main():
             index, tname = gt(x, y)
             img = classify.get_tile_img(index)
             send_image(base_msg, img, f'你的目标[{name}/{tname}]图像')
-            util.draw_target(raw_img, x, y)
             window.draw(img, i*40, 530, 4)
-        comp = util.compress_img(util.add_grid(raw_img))
-        comp = classify.mark_block(comp, block_inf)
-        send_image(base_msg, comp, '这是初始位置图像')
-        window.draw(comp)
 
         try_count = 1
         his = ''
-        curr_msg = base_msg.copy()
+        last_raw_img = raw_img
         last_img = raw_img
         while True:
-            ok, rea, res, tool_calls = util.chat_with_stream(curr_msg, True)
-            if not ok:
-                continue
-            vm_ext = classify.make_block_setter(last_img)
-            get_tool_call(tool_calls, res, vm_ext)
-            his += res
-            if res.find("move_stop") >= 0:
-                break
             curr_msg = base_msg.copy()
+            if try_count>1:
+                send_image(curr_msg, last_img, f'这是第{try_count-1}次操作前的图像')
             curr_msg.append({
                 "role": "user",
                 "content": f"历史操作记录:{his}, 操作了{try_count}次",
             })
-            new_img = util.shot_screen(hwnd)
-            new_img = classify.mark_block(new_img, vm_ext['block_inf'])
-            send_image(curr_msg, new_img, '这是移动后的最新图像')
-            send_pic_diff(curr_msg, last_img, new_img)
+            new_raw_img = util.shot_screen(hwnd)
+            vm_ext = classify.make_block_setter(new_raw_img)
+            new_img = new_raw_img.copy()
+            changemsg = classify.move_draw_target(last_raw_img, new_img, ts)
+            classify.mark_block(new_img, vm_ext['block_inf'])
+            util.add_grid(new_img)
+            window.draw(new_img)
+            send_image(curr_msg, new_img, f'这是最新图像,{changemsg}')
+            send_pic_diff(curr_msg, last_raw_img, new_raw_img)
+            if changemsg:
+                print(changemsg)
+
+            ok, rea, res, tool_calls = util.chat_with_stream(curr_msg, True)
+            if not ok:
+                print('失败,重试')
+                continue
+
+            get_tool_call(tool_calls, res, vm_ext)
+            his += res
+            if res.find("move_stop") >= 0:
+                break
             try_count += 1
+            last_raw_img = new_raw_img
             last_img = new_img
         mt = util.get_section(his, 'move_stop')
         update_memory('[以下是移动记录]', mt, '[移动记录结束]')

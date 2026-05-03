@@ -47,7 +47,7 @@ def timer(label=""):
     yield
     ms = (time.perf_counter() - t0) * 1000
     print(f"{label}: {ms:.3f} ms")
-    
+
 
 # ─── 扩展键标志 ───────────────────────────────────────────────────────────────
 # 方向键/Home/End等是扩展键，PostMessage WM_KEYDOWN 的 lParam 需要带 KF_EXTENDED
@@ -220,7 +220,7 @@ def draw_block(img, x, y, width=16, height=15):
     y2 = int(y * cell_h)
     draw = ImageDraw.Draw(img)
     b = 8
-    c = (218,165,32)
+    c = (255,255,0)
     draw.rectangle([x1, y1, x2, y2], outline=c, width=3)
     draw.line([(x1+b, y1+b), (x2-b, y2-b)], fill=c, width=2)
     draw.line([(x2-b, y1+b), (x1+b, y2-b)], fill=c, width=2)
