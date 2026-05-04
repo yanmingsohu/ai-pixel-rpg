@@ -45,15 +45,16 @@ class Memory:
     print(f"\n{'='*50} [步骤 {self._step}]")
       
   def remember_this(self, title, txt):
-    self._memory += '\n'.join([
+    self._memory = '\n'.join([
+      self._memory,
       f"# 步骤:{self._step}",
-      f"[开始{title}]",
+      f"[{title}-开始]",
       util.remove_coordinate(txt),
-      f"[{title}结束]",
+      f"[{title}-结束]\n",
     ])
     print('记忆长度:', len(self._memory))
     if len(self._memory) > MEMORY_MAX_CHARS:
-      self._memory = compress_memory(self._memory)
+      self._memory = self.compress_memory(self._memory)
     self._save_memory(self._memory)
     
   def start_recalling(self, chat):
@@ -80,7 +81,7 @@ class Memory:
     :return: 压缩后的摘要
     """
     print("[记忆] 记忆过长，正在压缩...")
-    curr_msg = talk.Chat("memory_agent.txt")
+    curr_msg = Chat("memory_agent.txt")
     curr_msg.append({
         "role": "user", 
         "content": f"请压缩以下游戏记忆：\n\n{memory_text}"
@@ -136,7 +137,27 @@ class Chat(list):
       
   def send_distance(self, targets):
     for x, y, name in targets:
-      d = util.calculate_distance(x, y, PLAYER_X, PLAYER_Y)
-      self.user_talk(f"你距离目标`{name}`,的距离是:{d}")
+      di = util.calculate_distance(x, y, PLAYER_X, PLAYER_Y)
+      dc = self._get_direction(x, y)
+      msg = f"你和目标`{name}`,的L2距离是:{di}，目标在你的{dc}"
+      self.user_talk(msg)
+      # print(msg)
       
-    
+  def _get_direction(self, target_x, target_y):
+    dx = target_x - PLAYER_X
+    dy = target_y - PLAYER_Y  # 根据你的坐标系调整符号
+    # 计算行列偏移（四舍五入到整数格）
+    col_diff = round(dx)  # 正=右，负=左
+    row_diff = round(dy)  # 正=下，负=上（如果Y轴向下为正）
+    parts = []
+    if row_diff < 0:
+        parts.append(f"上方{abs(row_diff)}格")
+    elif row_diff > 0:
+        parts.append(f"下方{row_diff}格")
+    if col_diff < 0:
+        parts.append(f"左方{abs(col_diff)}格")
+    elif col_diff > 0:
+        parts.append(f"右方{col_diff}格")
+    if not parts:
+        return "同一格"
+    return "、".join(parts)

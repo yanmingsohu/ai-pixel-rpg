@@ -19,7 +19,7 @@ MEMORY_MAX_CHARS = 15000
 
 def pic_agent(img, scene=None):
     gui.showPic(img)
-    curr_msg = talk.Chat("pic_agent.txt")
+    curr_msg = talk.Chat("pic_agent_v2.txt")
     if scene:
         curr_msg.append(talk.create_image_msg(scene, "这是物体所在的环境"))
         gui.showPic(scene, 50)
@@ -113,7 +113,7 @@ def main():
 
     def get_tool_call(tool_calls, res, vm_ext={}):
         last_act = ''
-        #util.force_foreground(hwnd)
+        util.force_foreground(hwnd)
         if tool_calls:
           last_act = '[检测到工具调用] '
           util.check_tools(tool_calls, hwnd)
@@ -210,6 +210,7 @@ def main():
         while True:
             curr_msg.save_point()
             raw_img = send_screen(curr_msg)
+            gui.showPic(raw_img)
             ok, rea, res, tool_calls = util.chat_with_stream(curr_msg, True)
             if not ok:
                 continue
@@ -225,12 +226,14 @@ def main():
 
     def menu_agent():
         nonlocal menu_target
+        print("=== 执行动作 ===")
         curr_msg = talk.Chat("menu_agent.txt")
         curr_msg.user_talk(f"你的目标是:{menu_target}")
         try_count = 1
         while True:
             curr_msg.save_point()
             raw_img = send_screen(curr_msg)
+            gui.showPic(raw_img)
             ok, rea, res, tool_calls = util.chat_with_stream(curr_msg, True)
             if not ok:
                 continue
@@ -242,13 +245,14 @@ def main():
                 break
             try_count += 1
         mt = util.get_section(res, 'stop_menu')
-        memory.remember_this('操作菜单记录', mt)
+        if mt.strip():
+            memory.remember_this('动作执行结果', mt)
         menu_target = None
     
     def move_agent():
         nonlocal move_target
         print("=== 执行移动 ===")
-        curr_msg = talk.Chat("move_agent.txt")
+        curr_msg = talk.Chat("move_agent_v3.txt")
         curr_msg.user_talk(f"你的目标(忽略坐标):{move_target}")
         raw_img, ts = send_target_pic_parse_targets(curr_msg)
         try_count = 1

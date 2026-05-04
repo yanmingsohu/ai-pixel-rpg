@@ -112,23 +112,32 @@ def get_win_handel(windows_title_name: str) -> int:
     
     
 def force_foreground(hwnd):
-    """通过模拟按键绕过 Windows 前台限制，强制聚焦窗口"""
     if not win32gui.IsWindow(hwnd):
         return False
 
-    # 恢复最小化
     placement = win32gui.GetWindowPlacement(hwnd)
     if placement[1] == win32con.SW_SHOWMINIMIZED:
         win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
 
-    # 模拟一次 Alt 键，欺骗系统认为用户有输入，解除前台限制
-    #win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)                        # Alt 按下
-    #win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0) # Alt 抬起
+    # 将当前线程与目标窗口线程输入队列绑定
+    cur_thread = win32api.GetCurrentThreadId()
+    target_thread = win32process.GetWindowThreadProcessId(hwnd)[0]
+    fg_hwnd = user32.GetForegroundWindow()
+    fg_thread = win32process.GetWindowThreadProcessId(fg_hwnd)[0]
 
-    # 此时系统已解除限制，可以正常设置前台
-    user32.SetForegroundWindow(hwnd)
-    user32.BringWindowToTop(hwnd)
-    user32.SetFocus(hwnd)
+    attached = False
+    try:
+        if cur_thread != fg_thread:
+            user32.AttachThreadInput(cur_thread, fg_thread, True)
+            attached = True
+
+        win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
+        user32.SetForegroundWindow(hwnd)
+        user32.BringWindowToTop(hwnd)
+        user32.SetFocus(hwnd)
+    finally:
+        if attached:
+            user32.AttachThreadInput(cur_thread, fg_thread, False)
 
     return win32gui.GetForegroundWindow() == hwnd
     
@@ -460,12 +469,15 @@ def ctrl_c(func):
     print("[启动] 开始游戏循环，按 Ctrl+C 退出\n")
     func()
   except KeyboardInterrupt:
-    print("\n[退出] 用户中断，正在释放所有按键...")
-    # 释放所有可能按住的键
-    for key_name, kc in NES_KEY_MAP.items():
-        send_button(0, key_name, 0)
-        _stop_auto_repeat(key_name)
-    print("[退出] 完成")
+    try:
+        print("\n[退出] 用户中断，正在释放所有按键...")
+        # 释放所有可能按住的键
+        for key_name, kc in NES_KEY_MAP.items():
+            send_button(0, key_name, 0)
+            _stop_auto_repeat(key_name)
+        print("[退出] 完成")
+    except Exception:
+        pass
     
     
 def dict_to_ns(d: dict) -> SimpleNamespace:
