@@ -176,38 +176,64 @@ def make_tile_setter(block_inf):
     return set_tile
 
 
-def make_tile_getter(block_inf):
-    def get_tile(x, y):
-        i = (y-1) * WIDTH + (x-1)
-        fname = block_inf[int(i)]
+class TileOp:
+    def __init__(self, block_inf):
+        self.block_inf = block_inf
+        
+    def index(self, x, y):
+        return int( (y-1) * WIDTH + (x-1) )
+        
+    def replace(self, x, y, txt):
+        name = self.block_inf[self.index(x, y)]
+        old = mapping_name(name)
+        print(f"\t设置标注 ({x},{y}){i}: {name} - {txt} / {old}")
+        _update_name_map(name, txt)
+          
+          
+    def add(self, x, y, txt):
+        name = self.block_inf[self.index(x, y)]
+        old = mapping_name(name)
+        print(f"\t添加标注 ({x},{y}){i}: {name} - {txt} / {old}")
+        if old != name:
+          _update_name_map(name, txt+' '+old)
+        else:
+          _update_name_map(name, txt)
+          
+    def erase(self, x, y, txt):
+        name = self.block_inf[self.index(x, y)]
+        old = mapping_name(name)
+        era = old.replace(txt, "")
+        print(f"\t擦除标注 ({x},{y}){i}: {name} - {era} / {old}")
+        _update_name_map(name, era)
+          
+    def getName(self, x, y):
+        fname = self.block_inf[self.index(x, y)]
         mname = mapping_name(fname)
         return fname, mname
-    return get_tile
-
-
-def get_tile_img(index):
-    img = templates[index]
-    if isinstance(img, np.ndarray):
-        return Image.fromarray(img)
-    return img
+    
+    def getImg(self, x, y):
+        fname = self.block_inf[self.index(x, y)]
+        img = templates[fname]
+        if isinstance(img, np.ndarray):
+            return Image.fromarray(img)
+        return img
 
 
 # 相对于主角位置做标注
 def make_block_setter(raw_img):
     blocksimg = util.split_blocks(raw_img)
     _, block_inf = report_block(blocksimg, doNothingReturnNone)
-    st = make_tile_setter(block_inf)
-    def _set(x, y, isblock):
-        i = (y-1) * WIDTH + (x-1)
-        fname = block_inf[int(i)]
-        name = mapping_name(fname)
-        if isblock:
-          if "障碍" in name or "墙" in name:
-              return
-          st(x, y, '(障碍)')
+    op = TileOp(block_inf)
+    cannot_block = ("障碍", "墙", "地板")
+    block_name = '(障碍)'
+    def _set(x, y, setblock):
+        _, name = op.getName(x, y)
+        if setblock:
+            if any(k in name for k in cannot_block):
+                return
+            op.add(x, y, block_name)
         else:
-          if "障碍" in name or "墙" in name:
-              st(x, y, '地板')
+            op.erase(x, y, block_name)
         
     return {
         'mark_up'      : lambda B: _set(9, 7, B),
@@ -288,8 +314,8 @@ def detect_offset_phase(img1, img2):
     return response, round_away(shift[0]), round_away(shift[1])
 
         
-# 在 newimg 上绘制
-def move_draw_target(oldimg, newimg, targetArr):
+# 在 drawer 上绘制
+def move_draw_target(oldimg, newimg, drawer, targetArr):
     msg = ''
     if oldimg.size != oldimg.size:
       raise Exception("图像尺寸不一致")
@@ -308,7 +334,7 @@ def move_draw_target(oldimg, newimg, targetArr):
       if nx < 1 or nx > WIDTH or ny < 1 or ny > HEIGHT:
           msg += f'有一个目标({name})移出画面外,'
       else:
-          util.draw_target(newimg, int(nx), int(ny))
+          util.draw_target(drawer, int(nx), int(ny))
     return msg
 
 
