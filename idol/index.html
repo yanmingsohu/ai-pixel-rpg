@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VRM Preview - Adjustable</title>
+  <style>
+   
+  </style>
+  <link rel="stylesheet" type="text/css" href="style.css"/>
+</head>
+<body>
+  <link rel="stylesheet" type="text/css" href="live2d_demo/assets/waifu.css"/>
+  <div id="app">
+
+    <div id="controls" class="controls" aria-label="Controls for size and offset">
+      <div class="controlRow" data-overlay-container="true">
+        <label>Size (px)
+          <input type="range" id="sizeSlider" min="200" max="800" value="400" />
+        </label>
+        <span id="sizeValue" class="value">400</span>
+      </div>
+      <div class="controlRow">
+        <label>Top Offset (px)
+          <input type="range" id="topOffset" min="1" max="1000" value="100" />
+        </label>
+        <span id="topValue" class="value">300</span>
+      </div>
+      <div class="controlRow">
+        <label>Left Offset (px)
+          <input type="range" id="leftOffset" min="1" max="2000" value="100" />
+        </label>
+        <span id="leftValue" class="value">300</span>
+      </div>
+      <button id="t1">t1</button>
+      <button id="t2">t2</button>
+    </div>
+
+    <div id="viewer" aria-label="3D viewer with adjustable scale and offset">
+      <div id="glStage">
+        <!-- WebGL 预览容器，保留原始区域 -->
+        <!-- <canvas id="glcanvas" width="800" height="800"></canvas> -->
+        <div class="waifu">
+          <div class="waifu-tips"></div>
+          <canvas id="live2d" class="live2d"></canvas>
+          <div class="waifu-tool">
+              <span class="fui-home"></span>
+              <span class="fui-chat"></span>
+              <span class="fui-eye"></span>
+              <span class="fui-user"></span>
+              <span class="fui-photo"></span>
+              <span class="fui-info-circle"></span>
+              <span class="fui-cross"></span>
+          </div>
+      </div>
+      </div>
+      <!-- <button id="useModel">Use this model</button> -->
+    </div>
+  </div>
+
+  <script src="jquery-1.11.0.min.js"></script>
+  <script src="live2d_demo/assets/waifu-tips.js"></script>
+  <script src="live2d_demo/assets/live2d.js"></script>
+
+  <script>
+    (function(){
+      // WebGL 初始化（演示用：简单清屏）
+      const canvas = document.getElementById('live2d');
+
+      // UI 元素
+      const glStage = document.getElementById('glStage');
+      const sizeSlider = document.getElementById('sizeSlider');
+      const topOffset = document.getElementById('topOffset');
+      const leftOffset = document.getElementById('leftOffset');
+      const sizeValue = document.getElementById('sizeValue');
+      const topValue = document.getElementById('topValue');
+      const leftValue = document.getElementById('leftValue');
+
+      var status = JSON.parse(localStorage.getItem("status") || '{}')
+      sizeSlider.valueAsNumber = status.s ||  200
+      topOffset.valueAsNumber = status.t ||  300
+      leftOffset.valueAsNumber = status.l ||  700
+
+      // 事件监听
+      sizeSlider.addEventListener('input', apply);
+      topOffset.addEventListener('input', apply);
+      leftOffset.addEventListener('input', apply);
+
+      // 初始应用
+      apply();
+
+      live2d_settings['modelId'] = 1;
+      live2d_settings['modelTexturesId'] = 87;
+      live2d_settings['waifuToolTop'] = '-30px';
+    	initModel("live2d_demo/assets/waifu-tips.json")
+      eye = createEyeFlow()
+      doPollMessage()
+
+      function welcome() {}
+      function normTalk() {}
+      function selfTalk() {}
+
+      function doPollMessage() {
+        $.ajax({
+            url: '/getmessage',
+            type: 'GET', // 或 POST
+            dataType: 'json',
+            success: function(data) {
+                switch (data.typeid) {
+                case 0: return;
+                case 1: return welcome();
+                case 2: return normTalk();
+                case 3: return selfTalk();
+                }
+                console.log('收到数据:', data);
+                // 这里处理你的业务逻辑
+            },
+            error: function(xhr, status, error) {
+                console.error('请求失败:', error);
+            },
+            complete: function() {
+                // 无论成功还是失败，都在 3 秒后再次发起请求
+                setTimeout(doPollMessage, 300);
+            }
+        });
+      }
+
+      // 预览区域初始尺寸
+      function apply() {
+        const s = sizeSlider.valueAsNumber; // 200..800
+        const t = topOffset.valueAsNumber;  // 1..1000
+        const l = leftOffset.valueAsNumber; // 1..1000
+
+        // 更新显示文本
+        sizeValue.textContent = s;
+        topValue.textContent = t;
+        leftValue.textContent = l;
+
+        // 调整阶段尺寸
+        // stage 中的 canvas 视觉尺寸
+        canvas.style.width = s + 'px';
+        canvas.style.height = s + 'px';
+        // 同步实际绘图缓冲区尺寸
+        // 虽然这里不重新创建缓冲区，但保持外观一致
+        // gl.viewport(0, 0, canvas.width, canvas.height);
+
+        // 通过 transform 实现偏移
+        glStage.style.transform = `translate(${l}px, ${t}px)`;
+        localStorage.setItem("status", JSON.stringify({s,t,l}))
+      }
+
+      // setTimeout(()=>showMessage("来啦", 5000, true), 2000)
+      function createEyeFlow() {
+        // 目标眼球位置
+        var targetEyeX = 0;
+        var targetEyeY = 0;
+        // 当前眼球位置（用于平滑插值）
+        var currentEyeX = 0;
+        var currentEyeY = 0;
+        var canvas = document.getElementById('live2d');
+        var rect = canvas.getBoundingClientRect();
+        var lerp = 0.01
+
+        function setEyeDirection(x, y) {
+            // x, y 范围 [-1, 1]，对应屏幕上的相对坐标
+            // console.log("eye", x, y)
+            // 将 [-1,1] 反算回屏幕坐标
+            var clientX = rect.left + rect.width  * (x + 1) / 2;
+            var clientY = rect.top  + rect.height * (1 - (y + 1) / 2);
+            var event = new MouseEvent('mousemove', {
+                clientX: clientX,
+                clientY: clientY,
+                bubbles: true
+            });
+            window.dispatchEvent(event);
+        }
+
+        function updateEyeDirection() {
+            // 平滑插值（lerp），系数越小越平滑
+            currentEyeX += (targetEyeX - currentEyeX) * lerp;
+            currentEyeY += (targetEyeY - currentEyeY) * lerp;
+            setEyeDirection(currentEyeX, currentEyeY)
+            requestAnimationFrame(updateEyeDirection);
+        }
+
+        updateEyeDirection();
+
+        return { 
+          set(x, y) {
+            targetEyeX = x;
+            targetEyeY = y;
+          },
+          speed(s) {
+            lerp = s;
+          },
+        }
+      }
+    })();
+  </script>
+
+</body>
+</html>
