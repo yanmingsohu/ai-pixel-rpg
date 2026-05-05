@@ -1,11 +1,11 @@
-import util
-import classify
+from . import util
+from . import classify
 from pathlib import Path
 from openai import OpenAI
 import time
 import re
 import json
-import gui
+from . import gui
 
 PLAYER_X = 9
 PLAYER_Y = 8

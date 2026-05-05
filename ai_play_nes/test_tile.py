@@ -1,6 +1,6 @@
 import sys
 from PIL import Image
-from classify import pixel_match
+from .classify import pixel_match
 
 if len(sys.argv) != 3:
     print("用法: python test_tile.py <图像1> <图像2>")

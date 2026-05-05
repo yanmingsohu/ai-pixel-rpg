@@ -26,5 +26,5 @@ https://github.com/fghrsh/live2d_demo
 # 待做列表
 
 *. 利用模型说话
-*. 游戏中吐槽
 *. 对接B站
+*. 游戏中吐槽

@@ -34,7 +34,7 @@ from rich.text import Text
 from rich import box
 from types import SimpleNamespace
 from ctypes import windll
-from tools_def import TOOLS
+from .tools_def import TOOLS
 from contextlib import contextmanager
 
 user32 = windll.user32

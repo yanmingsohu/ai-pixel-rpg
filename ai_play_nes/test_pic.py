@@ -1,6 +1,6 @@
-import agent
-import util
-import classify
+from . import agent
+from . import util
+from . import classify
 
 from PIL import Image
 import numpy as np

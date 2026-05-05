@@ -3,8 +3,8 @@ from PIL import Image
 from classify import pixel_match
 import argparse
 from pathlib import Path
-import util
-import talk
+from . import util
+from . import talk
 
 sysp = "criticism.txt"
 dirp = './prompt'

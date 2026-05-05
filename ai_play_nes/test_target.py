@@ -1,5 +1,5 @@
-import util
-import classify
+from . import util
+from . import classify
 
 cfg = util.load_conf()
 window_title = cfg.get('window_title')

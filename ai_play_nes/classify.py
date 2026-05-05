@@ -1,7 +1,7 @@
 ﻿import numpy as np
 import os
 import yaml
-import util
+from . import util
 from PIL import Image
 from pathlib import Path
 from types import SimpleNamespace

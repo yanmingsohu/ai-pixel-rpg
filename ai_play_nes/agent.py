@@ -1,12 +1,12 @@
-﻿import util
-import classify
+﻿from . import util
+from . import classify
 from pathlib import Path
 from openai import OpenAI
 import time
 import re
 import json
-import gui
-import talk
+from . import gui
+from . import talk
 
 
 memory_file = "memory.txt"
