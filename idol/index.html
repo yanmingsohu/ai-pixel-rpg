@@ -32,8 +32,26 @@
         </label>
         <span id="leftValue" class="value">300</span>
       </div>
-      <button id="t1">t1</button>
-      <button id="t2">t2</button>
+      
+      <div id="form-container">
+        <form id="talkForm">
+            <input type="text" name="txt" value="小风风来咯" required>
+            
+            <select name="i">
+                <option value="0">空</option>
+                <option value="1" selected>欢迎</option>
+                <option value="2">普通</option>
+                <option value="3">自言自语</option>
+            </select>
+            
+            <button type="submit">递交</button>
+        </form>
+
+        <!-- 结果显示在这里 -->
+        <div id="result" style="margin-top: 15px; padding: 10px; border: 1px solid #ccc;">
+            等待提交结果...
+        </div>
+      </div>
     </div>
 
     <div id="viewer" aria-label="3D viewer with adjustable scale and offset">
@@ -76,6 +94,8 @@
       const topValue = document.getElementById('topValue');
       const leftValue = document.getElementById('leftValue');
 
+      var message_queue = []
+      var pmid = 0;
       var status = JSON.parse(localStorage.getItem("status") || '{}')
       sizeSlider.valueAsNumber = status.s ||  200
       topOffset.valueAsNumber = status.t ||  300
@@ -96,9 +116,29 @@
       eye = createEyeFlow()
       doPollMessage()
 
-      function welcome() {}
-      function normTalk() {}
-      function selfTalk() {}
+      function welcome(t) {
+        pushMessage(t)
+        for (var x = 10; x>0; x--) {
+          (function(x) {
+            setTimeout(()=>eye.set(x/10, x/10), 100*x)
+          })(x)
+        }
+      }
+
+      function pushMessage(m) {
+        message_queue.push(m);
+        showMessage(message_queue.join('<br/>'), 5000, true)
+        pmid = setTimeout(()=>message_queue.length=0, 5000)
+      }
+
+      function normTalk(t) {
+        eye.set(0.5, 0.5);
+        pushMessage(t);
+      }
+
+      function selfTalk(t) {
+        pushMessage(t)
+      }
 
       function doPollMessage() {
         $.ajax({
@@ -108,9 +148,9 @@
             success: function(data) {
                 switch (data.typeid) {
                 case 0: return;
-                case 1: return welcome();
-                case 2: return normTalk();
-                case 3: return selfTalk();
+                case 1: return welcome(data.text);
+                case 2: return normTalk(data.text);
+                case 3: return selfTalk(data.text);
                 }
                 console.log('收到数据:', data);
                 // 这里处理你的业务逻辑
@@ -124,6 +164,21 @@
             }
         });
       }
+
+      $('#talkForm').on('submit', function(e) {
+          e.preventDefault(); // 阻止页面刷新
+
+          // 序列化表单数据并发送 GET 请求
+          $.get('testtalk', $(this).serialize())
+              .done(function(data) {
+                  // 请求成功，将结果放入 div
+                  $('#result').html(data);
+              })
+              .fail(function() {
+                  // 请求失败处理
+                  $('#result').text('提交失败，请稍后重试');
+              });
+      });
 
       // 预览区域初始尺寸
       function apply() {
@@ -160,13 +215,15 @@
         var canvas = document.getElementById('live2d');
         var rect = canvas.getBoundingClientRect();
         var lerp = 0.01
+        var afid = 0
+        var EPSILON = 0.001;
 
         function setEyeDirection(x, y) {
             // x, y 范围 [-1, 1]，对应屏幕上的相对坐标
             // console.log("eye", x, y)
             // 将 [-1,1] 反算回屏幕坐标
-            var clientX = rect.left + rect.width  * (x + 1) / 2;
-            var clientY = rect.top  + rect.height * (1 - (y + 1) / 2);
+            var clientX = window.innerWidth  * (x + 1) / 2;
+            var clientY = window.innerHeight * (1 - (y + 1) / 2);
             var event = new MouseEvent('mousemove', {
                 clientX: clientX,
                 clientY: clientY,
@@ -179,16 +236,34 @@
             // 平滑插值（lerp），系数越小越平滑
             currentEyeX += (targetEyeX - currentEyeX) * lerp;
             currentEyeY += (targetEyeY - currentEyeY) * lerp;
-            setEyeDirection(currentEyeX, currentEyeY)
-            requestAnimationFrame(updateEyeDirection);
+            setEyeDirection(currentEyeX, currentEyeY);
+
+            const dx = targetEyeX - currentEyeX;
+            const dy = targetEyeY - currentEyeY;
+            if (Math.abs(dx) > EPSILON || Math.abs(dy) > EPSILON) {
+              afid = requestAnimationFrame(updateEyeDirection);
+            } else {
+              console.log('stop eye anim')
+              var event = new MouseEvent('mouseout', {
+                  clientX: 1,
+                  clientY: 1,
+                  bubbles: true,
+                  cancelable: true,
+                  relatedTarget: null // 离开窗口时，没有相关的进入目标
+              });
+              document.dispatchEvent(event);
+            }
         }
 
         updateEyeDirection();
 
         return { 
           set(x, y) {
+            console.log("update eye", x, y)
             targetEyeX = x;
             targetEyeY = y;
+            cancelAnimationFrame(afid)
+            updateEyeDirection();
           },
           speed(s) {
             lerp = s;

@@ -466,15 +466,14 @@ def check_tools(tool_calls, win_handel: int, vm_funcs_ext={}):
 
 def ctrl_c(func):
   try:
-    print("[启动] 开始游戏循环，按 Ctrl+C 退出\n")
     func()
   except KeyboardInterrupt:
     try:
-        print("\n[退出] 用户中断，正在释放所有按键...")
+        print("\n[退出] 用户中断")
         # 释放所有可能按住的键
-        for key_name, kc in NES_KEY_MAP.items():
-            send_button(0, key_name, 0)
-            _stop_auto_repeat(key_name)
+        # for key_name, kc in NES_KEY_MAP.items():
+        #     send_button(0, key_name, 0)
+        #     _stop_auto_repeat(key_name)
         print("[退出] 完成")
     except Exception:
         pass

@@ -3,3 +3,10 @@ loop_interval: 1.5
 base_url: "http://localhost:7001"
 api_key: "notuse"
 model: "gramm4"
+
+bilibili:
+  idCode: "553843"
+  appId: 0
+  key: ""
+  secret: ""
+  host: "https://live-open.biliapi.com"

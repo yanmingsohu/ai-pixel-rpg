@@ -7,14 +7,17 @@ body {
   align-items: flex-start;
   min-height: 100vh;
   background: #1f1f2e;
+  color: aliceblue;
 }
 #app {
   padding: 20px;
   width: min(1100px, 100%);
   box-sizing: border-box;
+  width: 500px;
 }
 /* WebGL 预览区域外观（保留原有蓝色占位区域风格） */
 #viewer {
+  padding: 0
 }
 #glStage {
   display: inline-flex;
