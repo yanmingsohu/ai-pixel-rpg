@@ -29,7 +29,7 @@ class _B_Handle:
         
   # 对弹幕响应
   def on_damu(self, data):
-    curr_msg = talk.Chat("chat_agent.txt")
+    curr_msg = talk.Chat("danmu")
     curr_msg.user_talk(data.get('msg'))
     r = util.chat(curr_msg)
     server.speaker(TalkType.WELCOME, r)
@@ -50,7 +50,7 @@ class _B_Handle:
     uname = data['uname']
     message = data['message']
     rmb = data['rmb']
-    curr_msg = talk.Chat("chat_agent.txt")
+    curr_msg = talk.Chat("danmu")
     curr_msg.assistant_talk("用户{uname}支付了{rmb}元")
     curr_msg.user_talk(data.get('message'))
     r = util.chat(curr_msg)

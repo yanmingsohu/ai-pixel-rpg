@@ -28,7 +28,7 @@ def scan_files(root_dir: str, recursive: bool = True) -> list[Path]:
   
   
 def check_anent(txt):
-  curr_msg = talk.Chat("criticism.txt")
+  curr_msg = talk.Chat("criticism")
   curr_msg.user_talk(txt)
   print("="*80)
   print(txt)

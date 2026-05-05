@@ -2,7 +2,7 @@
 player.py - NES游戏AI智能体
 使用AI模型通过视觉感知来玩NES模拟器游戏
 """
-
+import os
 import time
 import base64
 import json
@@ -38,18 +38,6 @@ from .tools_def import TOOLS
 from contextlib import contextmanager
 
 user32 = windll.user32
-
-
-# 测试函数执行时间
-# with timer("report_block"): 包围
-@contextmanager
-def timer(label=""):
-    t0 = time.perf_counter()
-    yield
-    ms = (time.perf_counter() - t0) * 1000
-    print(f"{label}: {ms:.3f} ms")
-
-
 # ─── 扩展键标志 ───────────────────────────────────────────────────────────────
 # 方向键/Home/End等是扩展键，PostMessage WM_KEYDOWN 的 lParam 需要带 KF_EXTENDED
 # 否则模拟器收到的 lParam 不对，可能被忽略
@@ -61,14 +49,10 @@ _EXTENDED_KEYS = {
 }
 
 # ─── 配置 ────────────────────────────────────────────────────────────────────
-
-with open("config.yaml", "r", encoding="utf-8") as f:
-    cfg = yaml.safe_load(f)
-    window_title = cfg.get("window_title", "VirtuaNES")
-    loop_interval = cfg.get("loop_interval", 1.5)
-    base_url = cfg.get("base_url", "http://localhost:7001")
-    api_key = cfg.get("api_key", "")
-    MODEL = cfg.get("model", "gpt-4o")
+CONFIG_FILE = "config.yaml"
+cfg = None
+client = None
+_cfg_mtime = None
 
 # NES虚拟键码映射 (以FCEUx/MESEN等模拟器常用热键为例，可按需调整)
 NES_KEY_MAP = {
@@ -82,12 +66,42 @@ NES_KEY_MAP = {
     'select': 'shift',
 }
 
-client = OpenAI(base_url=base_url, api_key=api_key)
+
+def __init():
+    global cfg, client
+    cfg = load_conf(True)
+    client = OpenAI(
+        base_url = cfg.get("base_url", "http://localhost:7001"), 
+        api_key  = cfg.get("api_key", ""))
 
 
-def load_conf():
-  return cfg
+def load_conf(force_re_load=False):
+    global cfg, _cfg_mtime
+    mtime = os.path.getmtime(CONFIG_FILE)
+    # 判断是否需要重新加载
+    if (
+        force_re_load
+        or cfg is None
+        or _cfg_mtime is None
+        or mtime != _cfg_mtime
+    ):
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f)
+            _cfg_mtime = mtime
+    return cfg
 
+
+# 测试函数执行时间
+# with timer("report_block"): 包围
+@contextmanager
+def timer(label=""):
+    t0 = time.perf_counter()
+    yield
+    ms = (time.perf_counter() - t0) * 1000
+    print(f"{label}: {ms:.3f} ms")
+    
+    
+__init()
 # ─── 窗口操作 ─────────────────────────────────────────────────────────────────
 
 def get_win_handel(windows_title_name: str) -> int:
@@ -181,7 +195,6 @@ def shot_screen(win_handel: int) -> Image.Image:
     save_dc.DeleteDC()
     mfc_dc.DeleteDC()
     win32gui.ReleaseDC(win_handel, hwnd_dc)
-
     return img
     
     
@@ -489,7 +502,7 @@ def dict_to_ns(d: dict) -> SimpleNamespace:
 
 def chat(messages):
     response = client.chat.completions.create(
-        model=MODEL,
+        model=cfg.get("model", "gpt-4o"),
         messages=messages
     )
     return response.choices[0].message.content
@@ -528,7 +541,7 @@ def chat_with_stream(
 
     try:
         stream = client.chat.completions.create(
-            model=MODEL,
+            model=cfg.get("model", "gpt-4o"),
             messages=messages,
             stream=True,
             tools=TOOLS if hasTool else None,

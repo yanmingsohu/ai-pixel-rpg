@@ -105,7 +105,9 @@ class Memory:
 
 class Chat(list):
   
-  def __init__(self, sys_file):
+  def __init__(self, sys_type):
+    Agent = util.load_conf(True)['agent']
+    sys_file = Agent[sys_type]
     with open('prompt/'+ sys_file, "r", encoding="utf-8") as f:
       self.append({ "role": "system", "content": f.read() })
     self._save_stack = []

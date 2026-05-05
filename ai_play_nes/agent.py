@@ -21,7 +21,7 @@ TalkType = server.TalkType
 
 def pic_agent(img, scene=None):
     gui.showPic(img)
-    curr_msg = talk.Chat("pic_agent_v2.txt")
+    curr_msg = talk.Chat('pic')
     if scene:
         curr_msg.append(talk.create_image_msg(scene, "这是物体所在的环境"))
         gui.showPic(scene, 50)
@@ -57,12 +57,12 @@ def main():
     def send_image(curr_msg, img, msg):
         curr_msg.append(talk.create_image_msg(img, msg))
 
-    def send_screen(curr_msg, pic_msg='以上是当前游戏画面', show=False):
+    def send_screen(curr_msg, pic_msg='以上是当前游戏画面', show=False, grid=True):
         raw_img = util.shot_screen(hwnd)
-        compressed = util.add_grid(raw_img)
-        send_image(curr_msg, compressed, pic_msg)
+        img = util.add_grid(raw_img)
+        send_image(curr_msg, img, pic_msg)
         if show:
-            gui.showPic(compressed)
+            gui.showPic(img)
         return raw_img
 
     def send_pic_diff(current_messages, a, b):
@@ -138,7 +138,7 @@ def main():
         img = util.add_grid(img)
         gui.showPic(img)
         
-        curr_msg = talk.Chat("perception_agent.txt")
+        curr_msg = talk.Chat("perception")
         if last_pic:
             send_pic_diff(curr_msg, last_pic, raw_img)
         send_image(curr_msg, img, "以上是当前游戏画面")
@@ -152,7 +152,7 @@ def main():
     def decision_agent(perc_res):
         nonlocal move_target, menu_target
         print("=== 制定决策 ===")
-        curr_msg = talk.Chat("decision_agent.txt")
+        curr_msg = talk.Chat("decision")
         memory.start_recalling(curr_msg)
         curr_msg.user_talk( f"你的周围最新情况:{perc_res}")
         ok, rea, res, _ = util.chat_with_stream(curr_msg, False)
@@ -162,7 +162,7 @@ def main():
         return ok, res
     
     def make_complaints():
-        curr_msg = talk.Chat("make_complaints.txt")
+        curr_msg = talk.Chat("complaints")
         curr_msg.user_talk(memory.get())
         res = util.chat(curr_msg)
         # print('吐槽', res)
@@ -170,7 +170,7 @@ def main():
 
     def tile_agent(act_res, old_img):
         print("=== 标注目标 ===")
-        curr_msg = talk.Chat("tile_agent.txt")
+        curr_msg = talk.Chat("tile")
         send_image(curr_msg, old_img, "这是执行动作前的画面")
         new_img = send_screen(curr_msg, '这是执行动作后的画面')
         send_pic_diff(curr_msg, old_img, new_img)
@@ -188,7 +188,7 @@ def main():
     def action_agent(perc_res, deci_res):
         print("=== 执行动作 ===")
         old_img = util.shot_screen(hwnd)
-        curr_msg = talk.Chat("action_agent.txt")
+        curr_msg = talk.Chat("action")
         curr_msg.user_talk(f"你的周围情况:{perc_res}")
         curr_msg.user_talk(f"你的决策命令:{deci_res}")
         ok, rea, res, tool_calls = util.chat_with_stream(curr_msg)
@@ -214,13 +214,12 @@ def main():
 
     def talk_agent():
         print("=== 收集对话 ===")
-        curr_msg = talk.Chat("talk_agent.txt")
+        curr_msg = talk.Chat("talk")
         try_count = 1
         his = ''
         while True:
             curr_msg.save_point()
-            raw_img = send_screen(curr_msg)
-            gui.showPic(raw_img)
+            raw_img = send_screen(curr_msg, grid=False, show=True)
             ok, rea, res, tool_calls = util.chat_with_stream(curr_msg, True)
             if not ok:
                 continue
@@ -237,13 +236,12 @@ def main():
     def menu_agent():
         nonlocal menu_target
         print("=== 执行动作 ===")
-        curr_msg = talk.Chat("menu_agent.txt")
+        curr_msg = talk.Chat("menu")
         curr_msg.user_talk(f"你的目标是:{menu_target}")
         try_count = 1
         while True:
             curr_msg.save_point()
-            raw_img = send_screen(curr_msg)
-            gui.showPic(raw_img)
+            raw_img = send_screen(curr_msg, grid=False, show=True)
             ok, rea, res, tool_calls = util.chat_with_stream(curr_msg, True)
             if not ok:
                 continue
@@ -262,7 +260,7 @@ def main():
     def move_agent():
         nonlocal move_target
         print("=== 执行移动 ===")
-        curr_msg = talk.Chat("move_agent_v3.txt")
+        curr_msg = talk.Chat("move")
         curr_msg.user_talk(f"你的目标(忽略坐标):{move_target}")
         raw_img, ts = send_target_pic_parse_targets(curr_msg)
         try_count = 1
@@ -294,13 +292,13 @@ def main():
 
     def battle_agent():
         print("=== 开始战斗 ===")
-        curr_msg = talk.Chat("battle_agent.txt")
+        curr_msg = talk.Chat("battle")
         last = ''
         try_count = 1
         while True:    
             curr_msg.user_talk(f"第{try_count}次操作")
             curr_msg.save_point()
-            raw_img = send_screen(curr_msg, '这是最新的战斗画面')
+            raw_img = send_screen(curr_msg, '这是最新的战斗画面', grid=False)
             ok, rea, res, tool_calls = util.chat_with_stream(curr_msg, True)
             curr_msg.restore()
             curr_msg.assistant_talk(res)
@@ -317,8 +315,8 @@ def main():
     def work_assignment():
         nonlocal menu_target
         print("=== 状态判断 ===")
-        curr_msg = talk.Chat("work_assignment.txt")
-        raw_img = send_screen(curr_msg)
+        curr_msg = talk.Chat("work_assignment")
+        raw_img = send_screen(curr_msg, grid=False)
         ok, rea, res, tool_calls = util.chat_with_stream(curr_msg, False)
         if not ok:
             print("执行失败, 重试")
