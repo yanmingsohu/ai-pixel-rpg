@@ -1,12 +1,13 @@
-﻿from . import util
-from . import classify
-from pathlib import Path
+﻿from pathlib import Path
 from openai import OpenAI
 import time
 import re
 import json
+from . import util
+from . import classify
 from . import gui
 from . import talk
+from . import server
 
 
 memory_file = "memory.txt"
@@ -15,6 +16,7 @@ window_title = cfg.get('window_title')
 MODEL = cfg.get('MODEL')
 # 记忆压缩阈值 (约32k字符)
 MEMORY_MAX_CHARS = 15000
+TalkType = server.TalkType
 
 
 def pic_agent(img, scene=None):
@@ -158,6 +160,13 @@ def main():
         move_target = util.get_section(res, "move_target")
         memory.remember_this('决策结果', res)
         return ok, res
+    
+    def make_complaints():
+        curr_msg = talk.Chat("make_complaints.txt")
+        curr_msg.user_talk(memory.get())
+        res = util.chat(curr_msg)
+        # print('吐槽', res)
+        server.speaker(TalkType.SELF_TALK, res)
 
     def tile_agent(act_res, old_img):
         print("=== 标注目标 ===")
@@ -197,6 +206,7 @@ def main():
         if not ok:
             print("执行失败, 重试")
             return
+        make_complaints()
         # ok, act_res = action_agent(perc_res, deci_res)
         # if not ok:
         #     print("执行失败, 重试")

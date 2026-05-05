@@ -81,7 +81,7 @@ class TalkType(int, Enum):
     Empty = 0
     WELCOME = 1
     NORM_TALK = 2
-    SELF_TALk = 3
+    SELF_TALK = 3
     
 # 向偶像说话
 def speaker(tt: TalkType=0, text=''):

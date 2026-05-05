@@ -62,6 +62,9 @@ class Memory:
       return
     chat.user_talk('回忆之前做了什么')
     chat.assistant_talk(self._memory)
+    
+  def get(self):
+    return self._memory
   
   def _save_memory(self, memory):
     with open(self._memory_file, "w", encoding="utf-8") as f:
