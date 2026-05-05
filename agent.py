@@ -141,7 +141,7 @@ def main():
             send_pic_diff(curr_msg, last_pic, raw_img)
         send_image(curr_msg, img, "以上是当前游戏画面")
         if block_msg:
-            print(block_msg)
+            # print(block_msg)
             curr_msg.user_talk(f"图像块信息(x,y):{block_msg}")
         ok, rea, res, _ = util.chat_with_stream(curr_msg, False)
         last_pic = raw_img

@@ -16,3 +16,15 @@
 
 如果智能体'看不到'最新的消息或行为怪异, 通常是消息顺序错误,
 应该把历史先发送, 然后发送最新的消息.
+
+https://hub.vroid.com/en/characters/8344044747381450392/models/3537368553269647455
+
+https://www.fghrsh.net/
+https://github.com/fghrsh/live2d_demo
+
+
+# 待做列表
+
+*. 利用模型说话
+*. 游戏中吐槽
+*. 对接B站

@@ -162,20 +162,6 @@ def report_block(blocks, pic_agent):
     return ",".join(buf), block_inf
 
 
-def make_tile_setter(block_inf):
-    # 把txt放在已有标注的前面
-    def set_tile(x, y, txt):
-        i = (y-1) * WIDTH + (x-1)
-        name = block_inf[int(i)]
-        old = mapping_name(name)
-        print(f"\t标注 ({x},{y}){i}: {name} - {txt} / {old}")
-        if old != name:
-          _update_name_map(name, txt+' '+old)
-        else:
-          _update_name_map(name, txt)
-    return set_tile
-
-
 class TileOp:
     def __init__(self, block_inf):
         self.block_inf = block_inf
@@ -186,14 +172,14 @@ class TileOp:
     def replace(self, x, y, txt):
         name = self.block_inf[self.index(x, y)]
         old = mapping_name(name)
-        print(f"\t设置标注 ({x},{y}){i}: {name} - {txt} / {old}")
+        # print(f"\t设置标注 ({x},{y}){i}: {name} - {txt} / {old}")
         _update_name_map(name, txt)
           
           
     def add(self, x, y, txt):
         name = self.block_inf[self.index(x, y)]
         old = mapping_name(name)
-        print(f"\t添加标注 ({x},{y}){i}: {name} - {txt} / {old}")
+        # print(f"\t添加标注 ({x},{y}){i}: {name} - {txt} / {old}")
         if old != name:
           _update_name_map(name, txt+' '+old)
         else:
@@ -203,7 +189,7 @@ class TileOp:
         name = self.block_inf[self.index(x, y)]
         old = mapping_name(name)
         era = old.replace(txt, "")
-        print(f"\t擦除标注 ({x},{y}){i}: {name} - {era} / {old}")
+        # print(f"\t擦除标注 ({x},{y}){i}: {name} - {era} / {old}")
         _update_name_map(name, era)
           
     def getName(self, x, y):
