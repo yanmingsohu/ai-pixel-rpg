@@ -24,7 +24,7 @@ body {
   justify-content: center;
   align-items: center;
   /* 初始方形尺寸，后续通过滑块修改 */
-  width: 400px;
+  width: 1400px;
   height: 400px;
   overflow: hidden;
   /* background: #11172a; */
