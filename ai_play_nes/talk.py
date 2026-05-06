@@ -84,7 +84,7 @@ class Memory:
     :return: 压缩后的摘要
     """
     print("[记忆] 记忆过长，正在压缩...")
-    curr_msg = Chat("memory_agent.txt")
+    curr_msg = Chat("zmemory")
     curr_msg.append({
         "role": "user", 
         "content": f"请压缩以下游戏记忆：\n\n{memory_text}"

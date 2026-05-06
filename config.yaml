@@ -25,3 +25,4 @@ agent:
   work_assignment: work_assignment.txt
   danmu: danmu_chat_agent.txt
   criticism: criticism.txt
+  zmemory: memory_agent.txt
