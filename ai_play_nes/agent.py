@@ -164,7 +164,8 @@ def main():
         menu_target = util.get_section(res, "menu_target")
         move_target = util.get_section(res, "move_target")
         memory.remember_this('决策结果', res)
-        # curr_msg.dump("decision_talk.txt")
+        curr_msg.assistant_talk(res)
+        curr_msg.dump("decision_talk", False)
         return ok, res
     
     def make_complaints():
@@ -259,7 +260,6 @@ def main():
             get_tool_call(tool_calls, res)
             curr_msg.restore()
             curr_msg.assistant_talk(res)
-            # curr_msg.dump('menu-talk.txt', True)
             curr_msg.user_talk(f"操作了{try_count}次")
             if last_img:
                 send_pic_diff(curr_msg, last_img, raw_img)
@@ -268,12 +268,15 @@ def main():
                 break
             try_count += 1
             last_img = raw_img
+            if try_count > 15:
+                curr_msg.user_talk(f"立即终止任务!")
         mt = util.get_section(res, 'stop_menu')
         mmap = util.get_section(his, 'menu_map')
         if mt.strip():
             memory.remember_this('动作执行结果', mt)
         if mmap.strip():
             menumap.remember_this('菜单地图', mmap)
+        curr_msg.dump("menu-agent", False)
         menu_target = None
     
     def move_agent():
@@ -295,11 +298,16 @@ def main():
         astar.set_target(*ts[0])
         astar.add_blocks(bi)
         if astar.go(util.vm_walk, shot_show):
+            mt = f'完成目标: {move_target} 日志: {astar.get_log()}'
+            memory.remember_this(f'移动结果:', mt)
             move_target = None
-            return astar.get_log()
+            return mt
         else:
+            mt = f'失败无法达到目标: {move_target}'
+            memory.remember_this('移动结果', mt)
             move_target = None
-            return f'失败无法达到目标: move_target'
+            return mt
+        
         # 放弃用ai移动
         curr_msg.user_talk(f"自动移动记录: {astar.get_log()}")
         try_count = 1
@@ -325,7 +333,7 @@ def main():
             last_raw_img = new_raw_img
             last_img = new_img
         mt = util.get_section(his, 'move_stop')
-        memory.remember_this('移动记录', mt)
+        memory.remember_this('移动结果', mt)
         move_target = None
         return mt
 

@@ -1,11 +1,12 @@
-from . import util
-from . import classify
 from pathlib import Path
 from openai import OpenAI
 import time
 import re
 import json
+import yaml
 from . import gui
+from . import util
+from . import classify
 
 PLAYER_X = 9
 PLAYER_Y = 8
@@ -58,11 +59,10 @@ class Memory:
       self._memory = self.compress_memory(self._memory)
     self._save_memory(self._memory)
     
-  def start_recalling(self, chat, msg='回忆之前做了什么'):
+  def start_recalling(self, chat, msg='历史记录'):
     if not self._memory:
       return
-    chat.user_talk(msg)
-    chat.assistant_talk(self._memory)
+    chat.user_talk(f"{msg}:{self._memory}")
     
   def get(self):
     return self._memory
@@ -133,13 +133,17 @@ class Chat(list):
       save = self._save_stack.pop()
       self[:] = save 
     
-  def dump(self, file, replace=True):
+  def dump(self, name, replace=True):
     """将当前对话的所有消息以 JSON 原文增量写入文件"""
     mode = 'w' if replace else 'a'
-    with open(file, mode, encoding='utf-8') as f:
-      f.write(f"\n--- Dump at current state ({len(self)} messages) ---\n")
-      json_content = json.dumps(list(self), ensure_ascii=False, indent=2)
-      f.write(json_content + "\n")
+    with open(f"dump[{name}].md", mode, encoding='utf-8') as f:
+      f.write(f"\n--- Dump at current state ({len(self)} messages) {name} ---\n")
+      yaml_content = yaml.dump(
+          list(self),
+          allow_unicode=True,   # 支持中文
+          sort_keys=False       # 保持原顺序（很重要）
+      )
+      f.write(yaml_content + "\n")
       
   def send_distance(self, targets):
     for x, y, name in targets:
