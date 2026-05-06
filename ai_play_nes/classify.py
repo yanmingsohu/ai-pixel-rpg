@@ -16,8 +16,8 @@ name_map = {}
 name_map_change = -1
 name_map_file = "./tile_name_map.yaml"
 tiles_dir = "tiles"
-WIDTH = 16
-HEIGHT = 15
+cfg = util.load_conf()
+WIDTH, HEIGHT = cfg['coor']['screen']
 _templates_cache: np.ndarray | None = None  # (N, 256)
 
 def ___init():
@@ -129,7 +129,6 @@ def make_scene(blocks, x, y):
             src_y = y + dy  # 1-based
             if src_x < 1 or src_x > WIDTH or src_y < 1 or src_y > HEIGHT:
                 continue
-
             i = (src_y - 1) * WIDTH + (src_x - 1)
             block = blocks[i]
             paste_x = (dx + 1) * block_w
@@ -175,7 +174,6 @@ class TileOp:
         # print(f"\t设置标注 ({x},{y}){i}: {name} - {txt} / {old}")
         _update_name_map(name, txt)
           
-          
     def add(self, x, y, txt):
         name = self.block_inf[self.index(x, y)]
         old = mapping_name(name)
@@ -203,7 +201,17 @@ class TileOp:
         if isinstance(img, np.ndarray):
             return Image.fromarray(img)
         return img
-
+    
+    def getCoor(self, i):
+        y = i // WIDTH + 1   # 行号（1-based）
+        x = i % WIDTH + 1    # 列号（1-based）
+        return x, y
+    
+    def isBlock(self, x, y):
+        _, name = self.getName(x, y)
+        return '(障碍)' in name
+        
+        
 
 # 相对于主角位置做标注
 def make_block_setter(raw_img):

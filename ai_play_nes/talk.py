@@ -35,16 +35,17 @@ def create_image_msg(img, msg):
 
 class Memory:
   
-  def __init__(self, memory_file = MEMORY_FILE):
-    self._memory_file = memory_file
+  def __init__(self, memory_file, max_len=MEMORY_MAX_CHARS):
+    self._memory_file = f"memory[{memory_file}].md"
     self._memory = self._load_memory()
     self._step = self.parse_step(self._memory)
+    self._max = max_len
     
   def show_step(self):
-    self._step += 1
     print(f"\n{'='*50} [步骤 {self._step}]")
       
   def remember_this(self, title, txt):
+    self._step += 1
     self._memory = '\n'.join([
       self._memory,
       f"# 步骤:{self._step}",
@@ -53,14 +54,14 @@ class Memory:
       f"[{title}-结束]\n",
     ])
     print('记忆长度:', len(self._memory))
-    if len(self._memory) > MEMORY_MAX_CHARS:
+    if len(self._memory) > self._max:
       self._memory = self.compress_memory(self._memory)
     self._save_memory(self._memory)
     
-  def start_recalling(self, chat):
+  def start_recalling(self, chat, msg='回忆之前做了什么'):
     if not self._memory:
       return
-    chat.user_talk('回忆之前做了什么')
+    chat.user_talk(msg)
     chat.assistant_talk(self._memory)
     
   def get(self):
@@ -111,7 +112,6 @@ class Chat(list):
     with open('prompt/'+ sys_file, "r", encoding="utf-8") as f:
       self.append({ "role": "system", "content": f.read() })
     self._save_stack = []
-    self._dump_file = 'dump-talk.txt'
       
   def user_talk(self, txt):
     self.append({
@@ -133,9 +133,10 @@ class Chat(list):
       save = self._save_stack.pop()
       self[:] = save 
     
-  def dump(self):
+  def dump(self, file, replace=True):
     """将当前对话的所有消息以 JSON 原文增量写入文件"""
-    with open(self._dump_file, 'a', encoding='utf-8') as f:
+    mode = 'w' if replace else 'a'
+    with open(file, mode, encoding='utf-8') as f:
       f.write(f"\n--- Dump at current state ({len(self)} messages) ---\n")
       json_content = json.dumps(list(self), ensure_ascii=False, indent=2)
       f.write(json_content + "\n")

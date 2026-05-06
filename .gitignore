@@ -13,6 +13,8 @@ memory.txt
 test.png
 tiles
 tile_name_map.yaml
+
 window*.json
+memory*.md
 
 idol/x

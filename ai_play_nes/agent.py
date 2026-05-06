@@ -8,6 +8,7 @@ from . import classify
 from . import gui
 from . import talk
 from . import server
+from .astart import AStarPathfinder
 
 
 memory_file = "memory.txt"
@@ -49,7 +50,9 @@ def main():
     print(f"[启动] 找到窗口句柄: {hwnd}")
 
     # 记忆字符串（纯文本，逐步追加AI的操作描述）
-    memory = talk.Memory()
+    memory = talk.Memory('decision')
+    menumap = talk.Memory("menu_map", 5000)
+    perception_mem = talk.Memory("perception", 5000)
     last_pic = None
     menu_target = None
     move_target = None
@@ -59,7 +62,9 @@ def main():
 
     def send_screen(curr_msg, pic_msg='以上是当前游戏画面', show=False, grid=True):
         raw_img = util.shot_screen(hwnd)
-        img = util.add_grid(raw_img)
+        img = raw_img.copy()
+        if grid:
+            img = util.add_grid(img)
         send_image(curr_msg, img, pic_msg)
         if show:
             gui.showPic(img)
@@ -67,8 +72,8 @@ def main():
 
     def send_pic_diff(current_messages, a, b):
         diff = util.image_diff(a, b) *100
-        msg = f"最新状态: 对比上一次的画面变动率{diff:.0f}%"
-        print(msg)
+        msg = f"最新状态: 对比上一次的画面变动率{diff:.1f}%"
+        # print(msg)
         current_messages.append({
             "role": "user",
             "content": msg,
@@ -85,7 +90,7 @@ def main():
             img = to.getImg(x, y)
             send_image(curr_msg, img, f'你的目标[{tname}]图像')
             gui.showPic(img, i*40, 530, 4)
-        return raw_img, ts
+        return raw_img, ts, block_inf
     
     def send_mark_screen(curr_msg, last_raw_img, ts):
         new_raw_img = util.shot_screen(hwnd)
@@ -139,14 +144,14 @@ def main():
         gui.showPic(img)
         
         curr_msg = talk.Chat("perception")
-        if last_pic:
-            send_pic_diff(curr_msg, last_pic, raw_img)
+        perception_mem.start_recalling(curr_msg, '回忆之前看到的画面')
         send_image(curr_msg, img, "以上是当前游戏画面")
         if block_msg:
             # print(block_msg)
             curr_msg.user_talk(f"图像块信息(x,y):{block_msg}")
         ok, rea, res, _ = util.chat_with_stream(curr_msg, False)
         last_pic = raw_img
+        perception_mem.remember_this('感知周围', res)
         return ok, res
 
     def decision_agent(perc_res):
@@ -159,6 +164,7 @@ def main():
         menu_target = util.get_section(res, "menu_target")
         move_target = util.get_section(res, "move_target")
         memory.remember_this('决策结果', res)
+        # curr_msg.dump("decision_talk.txt")
         return ok, res
     
     def make_complaints():
@@ -233,12 +239,17 @@ def main():
             try_count += 1
         memory.remember_this('收集对话结果', his)
 
-    def menu_agent():
+    def menu_agent(note=None):
         nonlocal menu_target
         print("=== 执行动作 ===")
         curr_msg = talk.Chat("menu")
+        if note:
+            curr_msg.user_talk(f"备注:{note}")
+        menumap.start_recalling(curr_msg, "菜单地图")
         curr_msg.user_talk(f"你的目标是:{menu_target}")
         try_count = 1
+        his = ''
+        last_img = None
         while True:
             curr_msg.save_point()
             raw_img = send_screen(curr_msg, grid=False, show=True)
@@ -248,13 +259,21 @@ def main():
             get_tool_call(tool_calls, res)
             curr_msg.restore()
             curr_msg.assistant_talk(res)
+            # curr_msg.dump('menu-talk.txt', True)
             curr_msg.user_talk(f"操作了{try_count}次")
+            if last_img:
+                send_pic_diff(curr_msg, last_img, raw_img)
+            his += res +"\n"
             if res.find("stop_menu") >= 0:
                 break
             try_count += 1
+            last_img = raw_img
         mt = util.get_section(res, 'stop_menu')
+        mmap = util.get_section(his, 'menu_map')
         if mt.strip():
             memory.remember_this('动作执行结果', mt)
+        if mmap.strip():
+            menumap.remember_this('菜单地图', mmap)
         menu_target = None
     
     def move_agent():
@@ -262,7 +281,27 @@ def main():
         print("=== 执行移动 ===")
         curr_msg = talk.Chat("move")
         curr_msg.user_talk(f"你的目标(忽略坐标):{move_target}")
-        raw_img, ts = send_target_pic_parse_targets(curr_msg)
+        raw_img, ts, bi = send_target_pic_parse_targets(curr_msg)
+        
+        def shot_show():
+            img = util.shot_screen(hwnd)
+            gui.showPic(img)
+            classify.move_draw_target(raw_img, img, img, ts)
+            util.force_foreground(hwnd)
+            return img
+    
+        astar = AStarPathfinder(*cfg['coor']['screen'], raw_img)
+        astar.set_player(*cfg['coor']['player'])
+        astar.set_target(*ts[0])
+        astar.add_blocks(bi)
+        if astar.go(util.vm_walk, shot_show):
+            move_target = None
+            return astar.get_log()
+        else:
+            move_target = None
+            return f'失败无法达到目标: move_target'
+        # 放弃用ai移动
+        curr_msg.user_talk(f"自动移动记录: {astar.get_log()}")
         try_count = 1
         his = ''
         last_raw_img = raw_img
@@ -288,20 +327,21 @@ def main():
         mt = util.get_section(his, 'move_stop')
         memory.remember_this('移动记录', mt)
         move_target = None
-        return his
+        return mt
 
     def battle_agent():
         print("=== 开始战斗 ===")
         curr_msg = talk.Chat("battle")
         last = ''
         try_count = 1
-        while True:    
-            curr_msg.user_talk(f"第{try_count}次操作")
+        while True:
             curr_msg.save_point()
             raw_img = send_screen(curr_msg, '这是最新的战斗画面', grid=False)
             ok, rea, res, tool_calls = util.chat_with_stream(curr_msg, True)
             curr_msg.restore()
+            curr_msg.user_talk(f"第{try_count}次操作")
             curr_msg.assistant_talk(res)
+            curr_msg.user_talk(f"继续任务")
             last = res
             if not ok:
                 continue
@@ -343,13 +383,15 @@ def main():
             case _:
                 raise Exception(f"未知的状态: {work['current_status']}")
 
+    move_note = None
     while True:
         memory.show_step()
         if move_target:
-            move_agent()
+            move_note = move_agent()
             continue
         if menu_target:
-            menu_agent()
+            menu_agent(move_note)
+            move_note = None
             continue
         work_assignment()
     return

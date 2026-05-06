@@ -198,7 +198,8 @@ def shot_screen(win_handel: int) -> Image.Image:
     return img
     
     
-def add_grid(img: Image.Image, rows=15, cols=16) -> Image.Image:
+def add_grid(img: Image.Image) -> Image.Image:
+    cols, rows = cfg['coor']['screen']
     #img = img.convert("RGB")
     draw = ImageDraw.Draw(img)
     w, h = img.size
@@ -217,7 +218,8 @@ def add_grid(img: Image.Image, rows=15, cols=16) -> Image.Image:
 
 
 # x/y 从 1 开始
-def draw_target(img, x, y, width=16, height=15):
+def draw_target(img, x, y):
+    width, height = cfg['coor']['screen']
     w, h = img.size
     cell_w = w / width
     cell_h = h / height
@@ -233,7 +235,8 @@ def draw_target(img, x, y, width=16, height=15):
     return img
 
 
-def draw_block(img, x, y, width=16, height=15):
+def draw_block(img, x, y):
+    width, height = cfg['coor']['screen']
     w, h = img.size
     cell_w = w / width
     cell_h = h / height
@@ -250,7 +253,8 @@ def draw_block(img, x, y, width=16, height=15):
     return img
 
 
-def draw_coordinate(img, width=16, height=15):
+def draw_coordinate(img):
+    width, height = cfg['coor']['screen']
     draw = ImageDraw.Draw(img)
     img_w, img_h = img.size
     cell_w = img_w / width
@@ -277,7 +281,8 @@ def draw_coordinate(img, width=16, height=15):
     return img
     
     
-def split_blocks(img, rows=15, cols=16):
+def split_blocks(img):
+    cols, rows = cfg['coor']['screen']
     w, h = img.size
     cell_w = w // cols
     cell_h = h // rows
@@ -338,7 +343,9 @@ def image_diff(img1: Image.Image, img2: Image.Image):
     return diff  # 0 = 完全相同，1 = 完全不同
 
 
-def blackening(img, coords, mx=9, my=8, GRID_H=15, GRID_W=16):
+def blackening(img, coords):
+    mx, my = cfg['coor']['player']
+    GRID_W, GRID_H = cfg['coor']['screen']
     cell_w = img.width // GRID_W
     cell_h = img.height // GRID_H
     if not coords:
