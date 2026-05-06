@@ -13,6 +13,7 @@
   - move_target/menu_target 必须有逻辑关系
   - 完成目标总是需要 1.移动move_target 2.动作menu_target, 规划后同时输出
   - 后续会有执行器先move_target, 后menu_target
+  - 忽略已经检查过的目标
 
 输出:
 1. 将移动目标放在:
