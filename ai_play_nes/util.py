@@ -464,6 +464,7 @@ def apply_push(win_handel: int, params: dict):
 # ─── AI 对话 ──────────────────────────────────────────────────────────────────
 
 def check_tools(tool_calls, win_handel: int, vm_funcs_ext={}):
+    report = []
     vm = {
         'walk': vm_walk,
         'push': vm_push,
@@ -473,15 +474,19 @@ def check_tools(tool_calls, win_handel: int, vm_funcs_ext={}):
         fn = tc['function']['name']
         try:
             params = json.loads(tc['function']['arguments'])
+            report.append(f"调用工具成功 {fn}")
         except json.JSONDecodeError:
-            print(f"[警告] 无法解析工具参数: {tc['function']['arguments']}")
+            report.append(f"[警告] 无法解析工具参数: {fn}({tc['function']['arguments']}")
             continue
-
-        func = vm.get(fn, None)
-        if func:
-            func(**params)
-        else:
-            print(f"[不存在的工具 {fn}]")
+        try:
+            func = vm.get(fn, None)
+            if func:
+                func(**params)
+            else:
+                report.append(f"[不存在的工具 {fn}]")
+        except Exception as e:
+            report.append(f"调用工具异常 {fn}(..): {e}")
+    return report
 
 
 def ctrl_c(func):
@@ -644,32 +649,30 @@ def vm_push(**kwargs):
 def run_python(txt, vm_funcs_ext={}):
     pattern = r"```python\s*\n(.*?)```"
     snippets = re.findall(pattern, txt, re.DOTALL)
-    results = []
+    code = '\n'.join(snippets)
     vm_funcs = {
       'walk': vm_walk,
       'push': vm_push,
     } | vm_funcs_ext
-    
-    for code in snippets:
-        # 构建沙箱：只暴露白名单内置 + vm_funcs
-        sandbox = {
-            "__builtins__": _safe_builtins(),
-        }
-        if isinstance(vm_funcs, dict):
-            sandbox.update(vm_funcs)
-        else:
-            for fn in vm_funcs:
-                sandbox[fn.__name__] = fn
-
-        buf = io.StringIO()
-        try:
-            with contextlib.redirect_stdout(buf):
-                exec(compile(code, "<sandbox>", "exec"), sandbox)
-            results.append(f"\n\tok, output:{buf.getvalue()}")
-        except Exception as e:
-            results.append(f"\n\terror, {type(e).__name__}: {e}; output:{buf.getvalue()}")
-
-    return "".join(results)
+    # 构建沙箱：只暴露白名单内置 + vm_funcs
+    sandbox = {
+        "__builtins__": _safe_builtins(),
+    }
+    if isinstance(vm_funcs, dict):
+        sandbox.update(vm_funcs)
+    else:
+        for fn in vm_funcs:
+            sandbox[fn.__name__] = fn
+    buf = io.StringIO()
+    results = ''
+    try:
+        with contextlib.redirect_stdout(buf):
+            exec(compile(code, "<sandbox>", "exec"), sandbox)
+        results = f"\n\tok, output:{buf.getvalue()}"
+    except Exception as e:
+        results = (f"\n\terror, {type(e).__name__}: {e};"
+                   f"output:{buf.getvalue()}" )
+    return results
 
 
 def remove_coordinate(txt):

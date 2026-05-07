@@ -171,3 +171,61 @@ class Chat(list):
     if not parts:
         return "同一格"
     return "、".join(parts)
+  
+  def chat_stream(self, useTool=False, vm_ext={}):
+    while True:
+      ok, rea, res, tool = util.chat_with_stream(self, useTool)
+      if ok:
+        break
+      print(" - 模型调用错误, 重试")
+    report = []
+    if useTool:
+      if tool:
+        report += util.check_tools(tool, None, vm_ext)
+      if m := util.run_python(res, vm_ext):
+        report += [f'内嵌python执行:{m}']
+      if m := util.no_latex_tool_call(res):
+        report += [f'无效工具调用{m}']
+    return res, report
+
+
+class MenuMap:
+  def __init__(self, name):
+    self._file = f"menumap[{name}].yaml"
+    Path(self._file).touch()
+    self._map = {}
+    self._load()
+    
+  def loadto(self, chat, title='菜单地图'):
+    if self._map:
+      yaml_content = yaml.dump(
+          self._map,
+          allow_unicode=True,   # 支持中文
+          sort_keys=False       # 保持原顺序（很重要）
+      )
+      chat.user_talk(f"```yaml\n# {title}\n{yaml_content}```")
+    return self._map
+    
+  def _load(self):
+    with open(self._file, "r", encoding="utf-8") as f:
+      m = yaml.safe_load(f)
+      if m:
+        self._map = m
+    
+  def _save(self):
+    with open(self._file, 'w', encoding='utf-8') as f:
+      yaml_content = yaml.dump(
+          self._map,
+          allow_unicode=True,   # 支持中文
+          sort_keys=False       # 保持原顺序（很重要）
+      )
+      f.write(yaml_content + "\n")
+      
+  def merge(self, yaml_txt):
+    try:
+      data = yaml.safe_load(yaml_txt)
+      if data:
+        self._map = self._map | data
+        self._save()
+    except yaml.YAMLError as e:
+      print(f"Menu map {self._file} merge() got error: {e}")

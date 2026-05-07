@@ -11,7 +11,8 @@ def main(mode):
     t = server.start_server_thread()
     wait.append(t)
   if 'a' in mode:
-    agent.main()
+    a = agent.main()
+    a.main_loop()
   for t in wait:
     t.join()
   
