@@ -1,11 +1,6 @@
 from pathlib import Path
-from openai import OpenAI
-from pydantic import BaseModel, Field
-from typing import List, Optional, Any, Dict
 import jinja2 as jj
-import time
 import re
-import json
 import yaml
 from . import gui
 from . import util
@@ -188,6 +183,15 @@ class Chat(list):
       for i, n in enumerate(note):
         msg += f'说明{i}: {n}'
     self.user_talk(msg)
+    
+  def send_section(self, title, section, content):
+    msg = (
+      title ':\n'
+      '```' section '\n'
+      content '\n'
+      '```'
+    )
+    self.user_talk(msg)
   
   def chat_stream(self, useTool=False, vm_ext={}):
     while True:
@@ -248,22 +252,3 @@ class MenuMap:
       print(f"Menu map {self._file} merge() got error: {e}")
       
 
-class Target(BaseModel):
-    coor: List[int]                    # [x, y]
-    id: Optional[Any] = None           # 可能是数字或字符串
-    name: Optional[str] = None
-    desc: List[str] = Field(default_factory=list)
-    action_history: List[Dict] = Field(default_factory=list)  # 操作历史
-
-class OtherPoint(BaseModel):
-    coor: List[int]                    # [x, y]
-    note: str
-
-# 结构修改要与 map_state.yaml 同步
-class MapState(BaseModel):
-    map_id: int
-    map_name: str
-    map_desc: List[str]
-    status: str
-    target: List[Target] = Field(default_factory=list)
-    other: List[OtherPoint] = Field(default_factory=list)
