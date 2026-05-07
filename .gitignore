@@ -12,6 +12,7 @@ __pycache__
 memory.txt
 test.png
 tiles
+test_gk
 tile_name_map.yaml
 
 window*.json
