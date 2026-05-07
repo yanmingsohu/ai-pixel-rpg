@@ -15,6 +15,7 @@ tiles
 test_gk
 tile_name_map.yaml
 
+/d.*
 window*.json
 memory*.md
 dump*.md

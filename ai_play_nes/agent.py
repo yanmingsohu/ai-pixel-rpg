@@ -3,6 +3,7 @@ from openai import OpenAI
 import time
 import re
 import json
+import yaml
 from types import SimpleNamespace
 from . import util
 from . import classify
@@ -11,6 +12,7 @@ from . import talk
 from . import server
 from . import pixel
 from .astart import AStarPathfinder
+from . import graph_tracking as gt
 
 
 memory_file = "memory.txt"
@@ -32,7 +34,7 @@ def pic_agent(img, scene=None):
     r = util.chat(curr_msg)
     w = util.get_section(r, 'what')
     if 'unknow' in w:
-        print(r)
+        print('\t未知物体')
         return None
     print(f"\t识别到 {w}")
     return w
@@ -51,10 +53,23 @@ def main():
     hwnd = util.get_win_handel(window_title)
     print(f"[启动] 找到窗口句柄: {hwnd}")
 
+    _debug = False
     # 记忆字符串（纯文本，逐步追加AI的操作描述）
     memory = talk.Memory('decision')
-    perception_mem = talk.Memory("perception", 5000)
-    tiles = classify.Classify('tiles', pic_agent, (16, 16))
+    # perception_mem = talk.Memory("perception", 5000)
+    tiles = classify.Classify('d.tiles', pic_agent, (16, 16))
+    interest = classify.Classify('d.interest', pic_agent, (16, 16))
+    maps = gt.DynGraphTracking(gt.Config(
+        gray=True, dir="d.maps", scale=0.2
+    ))
+    
+    def log(*args, **kwargs):
+        if _debug:
+            print(*args, **kwargs)
+            
+    def open_debug():
+        nonlocal _debug
+        _debug = True
     
     def send_image(curr_msg, img, msg):
         curr_msg.append(talk.create_image_msg(img, msg))
@@ -72,7 +87,7 @@ def main():
     def send_pic_diff(current_messages, a, b):
         diff = pixel.image_diff(a, b) *100
         msg = f"最新状态: 对比上一次的画面变动率{diff:.1f}%"
-        # print(msg)
+        log(msg)
         current_messages.append({
             "role": "user",
             "content": msg,
@@ -114,12 +129,14 @@ def main():
                 "role": "user",
                 "content": f"图像块信息(x,y):{block_msg}",
             })
-            print('图像块信息:', block_msg)
+            log('图像块信息:', block_msg)
         return blocksimg, block_inf
 
     def perception_agent():
         print("=== 感知周围环境 ===")
         raw_img = util.shot_screen(hwnd)
+        map_id, map_name = maps.ask_expand(raw_img)
+        map_note = maps.getNote(map_id)
         img = raw_img.copy()
         block_msg, block_inf = tiles.report_blocks(pixel.split_blocks(raw_img))
         tiles.mark_block(raw_img, block_inf)
@@ -128,14 +145,17 @@ def main():
         gui.showPic(img)
         
         curr_msg = talk.Chat("perception")
-        perception_mem.start_recalling(curr_msg, '回忆之前看到的画面')
         send_image(curr_msg, img, "以上是当前游戏画面")
+        curr_msg.send_map_info(map_id, map_name, map_note)
         if block_msg:
-            # print(block_msg)
+            log(block_msg)
             curr_msg.user_talk(f"图像块信息(x,y):{block_msg}")
         res, _ = curr_msg.chat_stream()
-        perception_mem.remember_this('感知周围', res)
-        return res
+        map_status = util.make_obj_from_yaml(talk.MapState, res, 'yaml')
+        map_status.map_id = map_id
+        log(map_status)
+        maps.save_change()
+        return res #todo: 返回 map_status
 
     def decision_agent(perc_res):
         print("=== 制定决策 ===")
@@ -154,7 +174,7 @@ def main():
         curr_msg = talk.Chat("complaints")
         curr_msg.user_talk(memory.get())
         res = util.chat(curr_msg)
-        # print('吐槽', res)
+        log('吐槽', res)
         server.speaker(TalkType.SELF_TALK, res)
 
     def tile_agent(act_res, old_img):
@@ -170,7 +190,7 @@ def main():
             'set_tile': op.add,
         }
         res, rep = curr_msg.chat_stream(True, vm_ext)
-        print(f'内嵌python执行:{rep}')
+        log(f'内嵌python执行:{rep}')
 
     def action_agent(perc_res, deci_res):
         print("=== 执行动作 ===")
@@ -311,9 +331,9 @@ def main():
         res, _ = curr_msg.chat_stream()
         work = json.loads(util.get_section(res, 'json'))
         if work['message']:
-            print(work['message'])
+            log(work['message'])
         if work.get('error', None):
-            print(f"出错了: {work['error']}")
+            log(f"出错了: {work['error']}")
             util.apply_push(hwnd, {'B': 1})
             return None
 
@@ -336,9 +356,9 @@ def main():
         perc_res = perception_agent()
         deci_res, wt, mt = decision_agent(perc_res)
         make_complaints()
-        # ok, act_res = action_agent(perc_res, deci_res)
+        # ok, act_res = action_agent(...)
         # if not ok:
-        #     print("执行失败, 重试")
+        #     log("执行失败, 重试")
         #     return
         return SimpleNamespace(move_target=wt, menu_target=mt)
     
