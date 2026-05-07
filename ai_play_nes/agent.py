@@ -53,6 +53,7 @@ def main():
     # 记忆字符串（纯文本，逐步追加AI的操作描述）
     memory = talk.Memory('decision')
     perception_mem = talk.Memory("perception", 5000)
+    tiles = classify.Classify('tiles', pic_agent, (16, 16))
     
     def send_image(curr_msg, img, msg):
         curr_msg.append(talk.create_image_msg(img, msg))
@@ -78,8 +79,8 @@ def main():
         
     def send_target_pic_parse_targets(curr_msg, move_target):
         raw_img = util.shot_screen(hwnd)
-        _, block_inf = classify.report_block(util.split_blocks(raw_img), pic_agent)
-        to = classify.TileOp(block_inf)
+        _, block_inf = tiles.report_blocks(util.split_blocks(raw_img))
+        to = classify.TileOp(block_inf, tiles)
         ts = util.parse_target(move_target)
         for i, t in enumerate(ts):
             x, y, name = t
@@ -93,7 +94,7 @@ def main():
         new_raw_img = util.shot_screen(hwnd)
         vm_ext = classify.make_block_setter(new_raw_img)
         new_img = new_raw_img.copy()
-        classify.mark_block(new_img, vm_ext['block_inf'])
+        tiles.mark_block(new_img, vm_ext['block_inf'])
         changemsg = classify.move_draw_target(last_raw_img, new_raw_img, new_img, ts)
         util.add_grid(new_img)
         new_img = util.blackening(new_img, ts)
@@ -106,7 +107,7 @@ def main():
 
     def report_block(raw_img, current_messages):
         blocksimg = util.split_blocks(raw_img)
-        block_msg, block_inf = classify.report_block(blocksimg, report_block)
+        block_msg, block_inf = tiles.report_blocks(blocksimg)
         if block_msg:
             current_messages.append({
                 "role": "user",
@@ -119,8 +120,8 @@ def main():
         print("=== 感知周围环境 ===")
         raw_img = util.shot_screen(hwnd)
         img = raw_img.copy()
-        block_msg, block_inf = classify.report_block(util.split_blocks(raw_img), pic_agent)
-        classify.mark_block(raw_img, block_inf)
+        block_msg, block_inf = tiles.report_blocks(util.split_blocks(raw_img))
+        tiles.mark_block(raw_img, block_inf)
         # util.draw_coordinate(img)
         img = util.add_grid(img)
         gui.showPic(img)
@@ -163,7 +164,7 @@ def main():
         send_pic_diff(curr_msg, old_img, new_img)
         _, block_inf = report_block(new_img, curr_msg)
         curr_msg.assistant_talk(act_res)
-        op = TileOp(block_inf)
+        op = classify.TileOp(block_inf, tiles)
         vm_ext = {
             'set_tile': op.add,
         }
@@ -245,7 +246,7 @@ def main():
         astar = AStarPathfinder(*cfg['coor']['screen'], raw_img)
         astar.set_player(*cfg['coor']['player'])
         astar.set_target(*ts[0])
-        astar.add_blocks(bi)
+        astar.add_blocks(classify.TileOp(bi, tiles))
         if astar.go(util.vm_walk, shot_show):
             mt = f'完成目标: {move_target} 日志: {astar.get_log()}'
             memory.remember_this(f'移动结果:', mt)
@@ -256,27 +257,27 @@ def main():
             return mt
         
         # 放弃用ai移动
-        curr_msg.user_talk(f"自动移动记录: {astar.get_log()}")
-        try_count = 1
-        his = ''
-        last_raw_img = raw_img
-        last_img = raw_img
-        while True:
-            curr_msg.send_distance(ts)
-            curr_msg.save_point()
-            new_raw_img, new_img, vm_ext = send_mark_screen(curr_msg, last_raw_img, ts)
-            res, _ = util.chat_stream(True)
-            curr_msg.restore()
-            curr_msg.assistant_talk(res)
-            curr_msg.user_talk(f"操作了{try_count}次")
-            his += res
-            if res.find("move_stop") >= 0:
-                break
-            try_count += 1
-            last_raw_img = new_raw_img
-            last_img = new_img
-        mt = util.get_section(his, 'move_stop')
-        memory.remember_this('移动结果', mt)
+        # curr_msg.user_talk(f"自动移动记录: {astar.get_log()}")
+        # try_count = 1
+        # his = ''
+        # last_raw_img = raw_img
+        # last_img = raw_img
+        # while True:
+        #     curr_msg.send_distance(ts)
+        #     curr_msg.save_point()
+        #     new_raw_img, new_img, vm_ext = send_mark_screen(curr_msg, last_raw_img, ts)
+        #     res, _ = util.chat_stream(True)
+        #     curr_msg.restore()
+        #     curr_msg.assistant_talk(res)
+        #     curr_msg.user_talk(f"操作了{try_count}次")
+        #     his += res
+        #     if res.find("move_stop") >= 0:
+        #         break
+        #     try_count += 1
+        #     last_raw_img = new_raw_img
+        #     last_img = new_img
+        # mt = util.get_section(his, 'move_stop')
+        # memory.remember_this('移动结果', mt)
         return mt
 
     def battle_agent():
