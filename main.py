@@ -17,14 +17,11 @@ def main(mode):
     t.join()
   
       
-  
-
 if __name__ == '__main__':
   mode = ''
   if len(sys.argv) >= 2:
     mode = sys.argv[1]
   else:
     mode = 'bsa'
-      
   print(f"[启动] 开始游戏循环({mode})，按 Ctrl+C 退出\n")
   util.ctrl_c(lambda: main(mode))

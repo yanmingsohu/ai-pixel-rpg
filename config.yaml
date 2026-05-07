@@ -13,7 +13,7 @@ bilibili:
 
 agent:
   pic: pic_agent_v2.txt
-  perception: perception_agent.txt
+  perception: perception_agent_v2.md
   decision: decision_agent.txt
   complaints: make_complaints.txt
   tile: tile_agent.txt

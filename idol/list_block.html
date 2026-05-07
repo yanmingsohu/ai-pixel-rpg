@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>小风风 idol</title>
+  <style>
+/* 卡片容器 */
+.card {
+    display: flex;
+    flex-direction: row;     /* 水平排列：左图右文 */
+    width: fit-content;      
+    min-width: 300px;        /* 稍微调大一点，给左右布局留空间 */
+    max-width: 100%;         
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #fff;
+    gap: 20px;
+}
+
+/* 卡片内的图片 */
+.card img {
+    display: block;
+    /* --- 核心修复代码 --- */
+    flex-shrink: 0;          /* 重要：防止图片在空间不足时被挤压变窄 */
+    object-fit: contain;     /* 重要：确保图片在分配的空间内保持原始比例 */
+    width: auto;             /* 让宽度由原图决定 */
+    height: auto;            /* 让高度由原图决定 */
+    max-height: 200px;       /* 【建议】设置一个最大高度，防止单张大图把卡片撑得过高 */
+}
+
+/* 卡片内容区域（文字部分） */
+.card-content {
+    padding: 12px;
+    display: flex;           /* 内容内部也用 flex 控制垂直排列 */
+    flex-direction: column;
+    justify-content: center; /* 文字在图片右侧垂直居中 */
+    flex-grow: 1;            /* 让文字区域占据剩余的所有宽度 */
+}
+
+.card h3 {
+    margin: 0 0 8px 0;       /* 下边距留点间隙 */
+    font-size: 1.2rem;
+    color: #333;
+}
+
+.card p {
+    margin: 0;
+    font-size: 0.9rem;
+    color: #666;
+}
+
+  </style>
+</head>
+<body>
+
+{% for block in blocks %}
+<div class="card">
+    <!-- 使用 base64 字符串 -->
+    <img src="{{ block.image_src }}" alt="{{ block.name }}">
+    <div>{{ block.name }}</div>
+    <p>
+      Title: {{ block.metadata.title }} <br/>
+      Note:  {{ block.metadata.notes }}
+    </p>
+</div>
+{% endfor %}
+
+</body>
