@@ -138,6 +138,7 @@
       }
 
       function selfTalk(t) {
+        eye.restore();
         pushMessage(t)
       }
 
@@ -245,18 +246,22 @@
               afid = requestAnimationFrame(updateEyeDirection);
             } else {
               console.log('stop eye anim')
-              var event = new MouseEvent('mouseout', {
-                  clientX: 1,
-                  clientY: 1,
-                  bubbles: true,
-                  cancelable: true,
-                  relatedTarget: null // 离开窗口时，没有相关的进入目标
-              });
-              document.dispatchEvent(event);
+              restore();
             }
         }
 
-        updateEyeDirection();
+        function restore() {
+          var event = new MouseEvent('mouseout', {
+              clientX: 1,
+              clientY: 1,
+              bubbles: true,
+              cancelable: true,
+              relatedTarget: null // 离开窗口时，没有相关的进入目标
+          });
+          document.dispatchEvent(event);
+        }
+
+        // updateEyeDirection();
 
         return { 
           set(x, y) {
@@ -269,6 +274,7 @@
           speed(s) {
             lerp = s;
           },
+          restore,
         }
       }
     })();
