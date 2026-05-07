@@ -7,6 +7,7 @@ import yaml
 from . import gui
 from . import util
 from . import classify
+from . import pixel
 
 PLAYER_X = 9
 PLAYER_Y = 8
@@ -22,7 +23,7 @@ def create_image_msg(img, msg):
       {
         "type": "image_url",
         "image_url": {
-          "url": util.img_to_url(img),
+          "url": pixel.img_to_url(img),
           "detail": "auto"
         }
       },

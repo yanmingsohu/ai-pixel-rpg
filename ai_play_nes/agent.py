@@ -9,6 +9,7 @@ from . import classify
 from . import gui
 from . import talk
 from . import server
+from . import pixel
 from .astart import AStarPathfinder
 
 
@@ -62,14 +63,14 @@ def main():
         raw_img = util.shot_screen(hwnd)
         img = raw_img.copy()
         if grid:
-            img = util.add_grid(img)
+            img = pixel.add_grid(img)
         send_image(curr_msg, img, pic_msg)
         if show:
             gui.showPic(img)
         return raw_img
 
     def send_pic_diff(current_messages, a, b):
-        diff = util.image_diff(a, b) *100
+        diff = pixel.image_diff(a, b) *100
         msg = f"最新状态: 对比上一次的画面变动率{diff:.1f}%"
         # print(msg)
         current_messages.append({
@@ -79,7 +80,7 @@ def main():
         
     def send_target_pic_parse_targets(curr_msg, move_target):
         raw_img = util.shot_screen(hwnd)
-        _, block_inf = tiles.report_blocks(util.split_blocks(raw_img))
+        _, block_inf = tiles.report_blocks(pixel.split_blocks(raw_img))
         to = classify.TileOp(block_inf, tiles)
         ts = util.parse_target(move_target)
         for i, t in enumerate(ts):
@@ -92,12 +93,12 @@ def main():
     
     def send_mark_screen(curr_msg, last_raw_img, ts):
         new_raw_img = util.shot_screen(hwnd)
-        vm_ext = classify.make_block_setter(new_raw_img)
+        vm_ext = classify.make_block_setter(new_raw_img, tiles)
         new_img = new_raw_img.copy()
         tiles.mark_block(new_img, vm_ext['block_inf'])
         changemsg = classify.move_draw_target(last_raw_img, new_raw_img, new_img, ts)
-        util.add_grid(new_img)
-        new_img = util.blackening(new_img, ts)
+        pixel.add_grid(new_img)
+        new_img = pixel.blackening(new_img, ts)
         gui.showPic(new_img)
         send_image(curr_msg, new_img, f'这是最新图像,{changemsg}')
         send_pic_diff(curr_msg, last_raw_img, new_raw_img)
@@ -106,7 +107,7 @@ def main():
         return new_raw_img, new_img, vm_ext
 
     def report_block(raw_img, current_messages):
-        blocksimg = util.split_blocks(raw_img)
+        blocksimg = pixel.split_blocks(raw_img)
         block_msg, block_inf = tiles.report_blocks(blocksimg)
         if block_msg:
             current_messages.append({
@@ -120,10 +121,10 @@ def main():
         print("=== 感知周围环境 ===")
         raw_img = util.shot_screen(hwnd)
         img = raw_img.copy()
-        block_msg, block_inf = tiles.report_blocks(util.split_blocks(raw_img))
+        block_msg, block_inf = tiles.report_blocks(pixel.split_blocks(raw_img))
         tiles.mark_block(raw_img, block_inf)
-        # util.draw_coordinate(img)
-        img = util.add_grid(img)
+        # pixel.draw_coordinate(img)
+        img = pixel.add_grid(img)
         gui.showPic(img)
         
         curr_msg = talk.Chat("perception")
@@ -233,7 +234,6 @@ def main():
     def move_agent(move_target):
         print("=== 执行移动 ===")
         curr_msg = talk.Chat("move")
-        curr_msg.user_talk(f"你的目标(忽略坐标):{move_target}")
         raw_img, ts, bi = send_target_pic_parse_targets(curr_msg, move_target)
         
         def shot_show():
@@ -256,28 +256,32 @@ def main():
             memory.remember_this('移动结果', mt)
             return mt
         
-        # 放弃用ai移动
-        # curr_msg.user_talk(f"自动移动记录: {astar.get_log()}")
-        # try_count = 1
-        # his = ''
-        # last_raw_img = raw_img
-        # last_img = raw_img
-        # while True:
-        #     curr_msg.send_distance(ts)
-        #     curr_msg.save_point()
-        #     new_raw_img, new_img, vm_ext = send_mark_screen(curr_msg, last_raw_img, ts)
-        #     res, _ = util.chat_stream(True)
-        #     curr_msg.restore()
-        #     curr_msg.assistant_talk(res)
-        #     curr_msg.user_talk(f"操作了{try_count}次")
-        #     his += res
-        #     if res.find("move_stop") >= 0:
-        #         break
-        #     try_count += 1
-        #     last_raw_img = new_raw_img
-        #     last_img = new_img
-        # mt = util.get_section(his, 'move_stop')
-        # memory.remember_this('移动结果', mt)
+    # 放弃用ai移动
+    def _move_agent_real(move_target):
+        curr_msg = talk.Chat("move")
+        curr_msg.user_talk(f"你的目标(忽略坐标):{move_target}")
+        raw_img, ts, bi = send_target_pic_parse_targets(curr_msg, move_target)
+        curr_msg.user_talk(f"自动移动记录: {astar.get_log()}")
+        try_count = 1
+        his = ''
+        last_raw_img = raw_img
+        last_img = raw_img
+        while True:
+            curr_msg.send_distance(ts)
+            curr_msg.save_point()
+            new_raw_img, new_img, vm_ext = send_mark_screen(curr_msg, last_raw_img, ts)
+            res, _ = util.chat_stream(True)
+            curr_msg.restore()
+            curr_msg.assistant_talk(res)
+            curr_msg.user_talk(f"操作了{try_count}次")
+            his += res
+            if res.find("move_stop") >= 0:
+                break
+            try_count += 1
+            last_raw_img = new_raw_img
+            last_img = new_img
+        mt = util.get_section(his, 'move_stop')
+        memory.remember_this('移动结果', mt)
         return mt
 
     def battle_agent():

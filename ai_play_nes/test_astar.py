@@ -16,7 +16,7 @@ def shot_show():
 def null_func():
   pass
   
-_, block_inf = classify.report_block(util.split_blocks(raw_img), null_func)
+_, block_inf = classify.report_block(pixel.split_blocks(raw_img), null_func)
 
 astar = AStarPathfinder(*cfg['coor']['screen'], raw_img)
 astar.set_player(*cfg['coor']['player'])

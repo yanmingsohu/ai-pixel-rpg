@@ -1,6 +1,6 @@
 import sys
 from PIL import Image
-from classify import pixel_match
+from .pixel import pixel_match
 import argparse
 from pathlib import Path
 from . import util

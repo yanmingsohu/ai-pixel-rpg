@@ -3,6 +3,7 @@ import os
 import yaml
 from . import util
 from . import graph_tracking as gt
+from . import pixel
 from PIL import Image
 from pathlib import Path
 from types import SimpleNamespace
@@ -63,11 +64,11 @@ class Classify:
         if len(self._templates) > 0:
             if self._templates_cache is None:
                 self._rebuild_cache()
-        scores = (self._templates_cache == flat).mean(axis=1)  # (N,)
-        best_idx = np.argmax(scores)
-        best_score = scores[best_idx]
-        if best_score >= 0.6:
-            return list(self._templates.keys())[best_idx]
+            scores = (self._templates_cache == flat).mean(axis=1)  # (N,)
+            best_idx = np.argmax(scores)
+            best_score = scores[best_idx]
+            if best_score >= 0.6:
+                return list(self._templates.keys())[best_idx]
         return None
     
     # 在当前屏幕上汇报所有块的名字
@@ -108,17 +109,8 @@ class Classify:
             if name and ("障碍" in name or "墙" in name):
                 y = i // WIDTH + 1   # 行号（1-based）
                 x = i % WIDTH + 1    # 列号（1-based）
-                util.draw_block(img, x, y)
+                pixel.draw_block(img, x, y)
         return img
-        
-
-# 用整块比较代替
-def pixel_match(a, b):
-    a = np.array(a)
-    b = np.array(b)
-    same = np.sum(a == b)
-    total = a.size
-    return same / total
 
 
 def make_scene(blocks, x, y):
@@ -188,13 +180,13 @@ class TileOp:
     
     def isBlock(self, x, y):
         _, name = self.getName(x, y)
-        return '(障碍)' in name
+        return '障碍' in name if name else False
         
         
-def make_block_setter(raw_img):
+def make_block_setter(raw_img, clf):
     '''返回的对象方法,相对于主角位置做标注'''
-    blocksimg = util.split_blocks(raw_img)
-    _, block_inf = report_block(blocksimg, doNothingReturnNone)
+    blocksimg = pixel.split_blocks(raw_img)
+    _, block_inf = clf.report_blocks(blocksimg)
     op = TileOp(block_inf)
     cannot_block = ("障碍", "墙", "地板")
     block_name = '(障碍)'
@@ -251,7 +243,7 @@ def move_draw_target(oldimg, newimg, drawer, targetArr):
       if nx < 1 or nx > WIDTH or ny < 1 or ny > HEIGHT:
           msg += f'有一个目标({name})移出画面外,'
       else:
-          util.draw_target(drawer, int(nx), int(ny))
+          pixel.draw_target(drawer, int(nx), int(ny))
     return msg
 
 
