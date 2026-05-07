@@ -10,16 +10,8 @@ import cv2
 import math
 
 
-# templates = {
-#     #"player": img1,...
-# }
-# name_map = {} # 用 NoteDict 替代
-# name_map_change = -1
-# name_map_file = "./tile_name_map.yaml"
-# tiles_dir = "tiles"
 cfg = util.load_conf()
 WIDTH, HEIGHT = cfg['coor']['screen']
-# _templates_cache: np.ndarray | None = None  # (N, 256)
 
 
 class Classify:
@@ -120,56 +112,6 @@ class Classify:
         return img
         
 
-# def ___init():
-#     os.makedirs(tiles_dir, exist_ok=True)
-#     Path(name_map_file).touch()
-#     init_templates()
-
-
-# # 读取 tiles_dir 中的文件初始化 templates
-# def init_templates():
-#     global templates
-#     for fname in os.listdir(tiles_dir):
-#         if fname.lower().endswith('.bmp'):
-#             img = Image.open(os.path.join(tiles_dir, fname)).resize((16, 16))
-#             templates[fname] = np.array(img)
-
-
-# def mapping_name(name):
-#     """
-#     返回 ./name_map.yaml 中 key:value 中的 value。
-#     如果 kv 不存在则返回 name 本身。
-#     当文件改变时从磁盘读取新内容，否则直接从 name_map 缓存中返回。
-#     """
-#     global name_map, name_map_change
-
-#     try:
-#         mtime = os.path.getmtime(name_map_file)
-#     except FileNotFoundError:
-#         mtime = -1
-
-#     if mtime != name_map_change:
-#         name_map_change = mtime
-#         try:
-#             with open(name_map_file, "r", encoding="utf-8") as f:
-#                 name_map = yaml.safe_load(f) or {}
-#         except FileNotFoundError:
-#             name_map = {}
-
-#     return name_map.get(name, name)
-
-
-# def _update_name_map(k, v):
-#     try:
-#         with open(name_map_file, "r", encoding="utf-8") as f:
-#             current_map = yaml.safe_load(f) or {}
-#     except FileNotFoundError:
-#         current_map = {}
-#     current_map[k] = v
-#     with open(name_map_file, "w", encoding="utf-8") as f:
-#         yaml.dump(current_map, f, allow_unicode=True)
-    
-
 # 用整块比较代替
 def pixel_match(a, b):
     a = np.array(a)
@@ -177,47 +119,6 @@ def pixel_match(a, b):
     same = np.sum(a == b)
     total = a.size
     return same / total
-
-
-# def _rebuild_cache():
-#     global _templates_cache
-#     _templates_cache = np.stack([
-#         v.flatten() for v in templates.values()
-#     ])  # (N, 256)
-    
-    
-# def reg_new_tile(block, tilename=None):
-#     global _templates_cache
-#     block = np.array(block.resize((16, 16)))
-#     # 没有任何匹配：将块存入 tiles/ 目录
-#     existing = len(os.listdir("tiles"))
-#     filename = f"{existing:04d}.bmp"
-#     filepath = os.path.join("tiles", filename)
-
-#     # 将 numpy array 转回 PIL Image 再保存
-#     img_to_save = Image.fromarray(block)
-#     img_to_save.save(filepath)
-#     if not tilename:
-#         tilename = filename
-#     _update_name_map(filename, tilename)
-#     templates[filename] = block
-#     _templates_cache = None
-#     return filename
-
-
-# def classify(block):
-#     global _templates_cache
-#     block = np.array(block.resize((16, 16)))
-#     flat = block.flatten()
-#     if len(templates) > 0:
-#       if _templates_cache is None:
-#           _rebuild_cache()
-#       scores = (_templates_cache == flat).mean(axis=1)  # (N,)
-#       best_idx = np.argmax(scores)
-#       best_score = scores[best_idx]
-#       if best_score >= 0.6:
-#           return list(templates.keys())[best_idx]
-#     return None
 
 
 def make_scene(blocks, x, y):
@@ -236,30 +137,6 @@ def make_scene(blocks, x, y):
             paste_y = (dy + 1) * block_h
             canvas.paste(block, (paste_x, paste_y))
     return canvas
-
-
-# pic_agent 可以是空函数
-# def report_block(blocks, pic_agent):
-#     """
-#     blocks 是一个按行优先顺序排列的列表，共 16列 × 15行 = 240 个块。
-#     索引 i 对应第 y 行第 x 列（均从 1 开始）。
-#     """
-#     buf = []
-#     block_inf = [None] * len(blocks)
-#     for i, b in enumerate(blocks):
-#         y = i // WIDTH + 1   # 行号（1-based）
-#         x = i % WIDTH + 1    # 列号（1-based）
-#         name = classify(b)
-#         if not name:  
-#           s = make_scene(blocks, x, y)
-#           best = pic_agent(b, s)
-#           name = reg_new_tile(b, best)
-#         else:
-#           best = mapping_name(name)
-#         block_inf[i] = name
-#         if best and best != name:
-#             buf.append(f"({x},{y}):{best}")
-#     return ",".join(buf), block_inf
 
 
 class TileOp:
