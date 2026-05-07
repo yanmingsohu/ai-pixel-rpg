@@ -5,10 +5,14 @@ import os
 import queue
 import json
 import requests
+import yaml
+import base64
+import jinja2 as jj
 from types import SimpleNamespace
 from typing import NamedTuple
 from enum import Enum
 from urllib.parse import urlparse, parse_qs
+from pathlib import Path
 
 # 配置参数
 PORT = 3000
@@ -16,6 +20,7 @@ DIRECTORY = "./idol"  # 设置你的静态文件根目录
 msg_queue = queue.Queue()
 session = requests.Session()
 tts_url = "http://127.0.0.1:9901/tts" # 不能用localhost, 解析dns慢
+page_env = jj.Environment(loader=jj.FileSystemLoader(DIRECTORY))
 
 
 # 确保静态目录存在
@@ -44,19 +49,26 @@ class CombinedHandler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=DIRECTORY, **kwargs)
         
     def init_server_map(self):
-        self.reg('/getmessage', _message_handle)
-        self.reg("/testtalk", _test_talk)
+        self.reg('/getmessage'      , _message_handle)
+        self.reg("/testtalk"        , _test_talk)
+        self.reg("/list_block"      , _list_block)
         
     def reg(self, name, func):
         self.serv[name] = func
         # print(f"API 接口: http://localhost:{PORT}{name}")
 
     def do_GET(self):
-        parsed_path = urlparse(self.path).path
+        parsed = urlparse(self.path)
         # 拦截特定的 API 路径
-        func = self.serv.get(parsed_path, None)
+        func = self.serv.get(parsed.path, None)
         if func:
-            func(self)
+            try:
+                parm = parse_qs(parsed.query)
+                func(self, parm)
+            except Exception as e:
+                msg = f"GET {parsed.path} / Error {e}"
+                print(msg)
+                self.send_error(500, f"Internal Server Error {msg}")
         else:
             # 其他路径默认走静态文件服务
             super().do_GET()
@@ -90,7 +102,7 @@ def speaker(tt: TalkType=0, text=''):
     msg_queue.put(msg)
     
         
-def _message_handle(serv):
+def _message_handle(serv, parm):
     data = None
     try:
         data = msg_queue.get(timeout=10)
@@ -104,10 +116,43 @@ def _message_handle(serv):
     serv.end_headers()
     serv.wfile.write(response_json)
     
+
+def _list_block(serv, parm):
+    template = page_env.get_template('list_block.html')
+    i = int(parm.get("i", 0)[0])
+    base_dir = Path(['./d.tiles', './d.maps', './d.interest'][i])
+    blocks_data = []
+    # 2. 遍历目录下的 .bmp 文件
+    for bmp_path in base_dir.glob('*.bmp'):
+        yaml_path = Path(str(bmp_path) +'.yaml')
+        # --- 处理 Base64 图片 ---
+        img_f = open(bmp_path, 'rb')
+        img_bytes = img_f.read()
+        img_f.close()
+        base64_str = base64.b64encode(img_bytes).decode('utf-8')
+        img_src = f"data:image/bmp;base64,{base64_str}"
+        # --- 处理 YAML 数据 ---
+        metadata = {}
+        if yaml_path.exists():
+            yaml_f = open(yaml_path, 'r', encoding='utf-8')
+            metadata = yaml.safe_load(yaml_f) or {}
+            yaml_f.close()
+        # 组装数据项
+        blocks_data.append({
+            "image_src": img_src,
+            "name": bmp_path.name,
+            "metadata": metadata
+        })
+    page = template.render(blocks=blocks_data)
+    page_bytes = page.encode('utf-8')
+    serv.send_response(200)
+    serv.send_header("Content-type", "text/html; charset=utf-8")
+    serv.send_header("Content-Length", str(len(page_bytes)))
+    serv.end_headers()
+    serv.wfile.write(page_bytes)
     
-def _test_talk(serv):
-    parsed = urlparse(serv.path)
-    parm = parse_qs(parsed.query)
+    
+def _test_talk(serv, parm):
     ttype_raw = parm.get("i", [TalkType.Empty])[0]
     text_raw = parm.get("txt", [""])[0]
     serv.send_response(200)
