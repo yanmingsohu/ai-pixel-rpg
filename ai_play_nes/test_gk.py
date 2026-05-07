@@ -24,7 +24,7 @@ id: (14, '')
  - _expand -> _best_offset(11118,9792): 8.594 ms
 ask_expand: 19.138 ms
 '''
-gconfig = gt.Config(dir='test_gk', gray=True, scale=0.2)
+gconfig = gt.Config(dir='d.test_gk', gray=True, scale=0.2)
 
 dyn = gt.DynGraphTracking(gconfig)
 last_img = None
