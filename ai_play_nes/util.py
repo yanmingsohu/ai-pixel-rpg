@@ -532,3 +532,29 @@ def calculate_distance(x1, y1, x2, y2):
     """计算两点之间的欧式距离"""
     return math.sqrt((x2 - x1)**2 + (y2 - y1)**2)
 
+
+def make_obj_from_yaml(_class_, txt, section_name='yaml'):
+    '''用yaml初始化类, 必须继承 BaseModel'''
+    y = get_section(txt, section_name)
+    try:
+        d = yaml.safe_load(y)
+        return _class_.model_validate(d)
+    except Exception as e:
+        print(f"parse yaml for {_class_} fail: {e}")
+        return None
+    
+    
+def obj_to_yaml(obj, section_name='yaml'):
+    '''把BaseModel类输出到yaml字符串'''
+    data = self.model_dump(
+        mode='json',           # 保证兼容性（尤其是 List[int] 等）
+        exclude_none=True      # 可选：不输出 None 的字段
+    )
+    yaml_str = yaml.dump(
+        data, 
+        allow_unicode=True,    # 支持中文
+        sort_keys=False,       # 保持字段原有顺序
+        default_flow_style=False,  # 使用块风格，更易读
+        indent=2
+    )
+    return yaml_str
