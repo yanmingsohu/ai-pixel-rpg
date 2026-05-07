@@ -17,5 +17,6 @@ tile_name_map.yaml
 window*.json
 memory*.md
 dump*.md
+menumap*.yaml
 
 idol/x
