@@ -1,5 +1,8 @@
 from pathlib import Path
 from openai import OpenAI
+from pydantic import BaseModel, Field
+from typing import List, Optional, Any, Dict
+import jinja2 as jj
 import time
 import re
 import json
@@ -14,6 +17,7 @@ PLAYER_Y = 8
 # 记忆压缩阈值 (约32k字符)
 MEMORY_MAX_CHARS = 15000
 MEMORY_FILE = "memory.txt"
+prompt_env = jj.Environment(loader=jj.FileSystemLoader('prompt'))
 
 
 def create_image_msg(img, msg):
@@ -110,8 +114,11 @@ class Chat(list):
   def __init__(self, sys_type):
     Agent = util.load_conf(True)['agent']
     sys_file = Agent[sys_type]
-    with open('prompt/'+ sys_file, "r", encoding="utf-8") as f:
-      self.append({ "role": "system", "content": f.read() })
+    template = prompt_env.get_template(sys_file)
+    sys_p = template.render()
+    # with open('prompt/'+ sys_file, "r", encoding="utf-8") as f:
+    #   self.append({ "role": "system", "content": f.read() })
+    self.append({ "role": "system", "content": sys_p })
     self._save_stack = []
       
   def user_talk(self, txt):
@@ -173,6 +180,15 @@ class Chat(list):
         return "同一格"
     return "、".join(parts)
   
+  def send_map_info(self, id, name, note):
+    msg = f'当前地图ID: {id}\n'
+    if name:
+      msg += f'地图名字: {name}\n'
+    if note:
+      for i, n in enumerate(note):
+        msg += f'说明{i}: {n}'
+    self.user_talk(msg)
+  
   def chat_stream(self, useTool=False, vm_ext={}):
     while True:
       ok, rea, res, tool = util.chat_with_stream(self, useTool)
@@ -230,3 +246,24 @@ class MenuMap:
         self._save()
     except yaml.YAMLError as e:
       print(f"Menu map {self._file} merge() got error: {e}")
+      
+
+class Target(BaseModel):
+    coor: List[int]                    # [x, y]
+    id: Optional[Any] = None           # 可能是数字或字符串
+    name: Optional[str] = None
+    desc: List[str] = Field(default_factory=list)
+    action_history: List[Dict] = Field(default_factory=list)  # 操作历史
+
+class OtherPoint(BaseModel):
+    coor: List[int]                    # [x, y]
+    note: str
+
+# 结构修改要与 map_state.yaml 同步
+class MapState(BaseModel):
+    map_id: int
+    map_name: str
+    map_desc: List[str]
+    status: str
+    target: List[Target] = Field(default_factory=list)
+    other: List[OtherPoint] = Field(default_factory=list)
