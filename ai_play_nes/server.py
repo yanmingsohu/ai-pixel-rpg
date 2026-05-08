@@ -52,6 +52,7 @@ class CombinedHandler(SimpleHTTPRequestHandler):
         self.reg('/getmessage'      , _message_handle)
         self.reg("/testtalk"        , _test_talk)
         self.reg("/list_block"      , _list_block)
+        self.reg("/update_block"    , _update_block)
         
     def reg(self, name, func):
         self.serv[name] = func
@@ -140,10 +141,11 @@ def _list_block(serv, parm):
         # 组装数据项
         blocks_data.append({
             "image_src": img_src,
-            "name": bmp_path.name,
+            "file": bmp_path.name,
+            "name": bmp_path.stem,
             "metadata": metadata
         })
-    page = template.render(blocks=blocks_data)
+    page = template.render(blocks=blocks_data, i=i)
     page_bytes = page.encode('utf-8')
     serv.send_response(200)
     serv.send_header("Content-type", "text/html; charset=utf-8")
@@ -151,6 +153,27 @@ def _list_block(serv, parm):
     serv.end_headers()
     serv.wfile.write(page_bytes)
     
+    
+def _update_block(serv, parm):
+    i = int(parm.get("i")[0])
+    title = parm.get("title")[0] 
+    base_dir = Path(['./d.tiles', './d.maps'][i])
+    name = parm.get("name")[0]
+    file = f"{base_dir}/{name}.yaml"
+    with open(file, 'r', encoding="utf-8") as f:
+        y = f.read()
+    d = yaml.safe_load(y)
+    d['title'] = title
+    y = yaml.dump(d, allow_unicode=True, sort_keys=False)
+    with open(file, 'w', encoding="utf-8") as f:
+        f.write(y)
+    page_bytes = "ok".encode('utf-8')
+    serv.send_response(200)
+    serv.send_header("Content-type", "text/html; charset=utf-8")
+    serv.send_header("Content-Length", str(len(page_bytes)))
+    serv.end_headers()
+    serv.wfile.write(page_bytes)
+
     
 def _test_talk(serv, parm):
     ttype_raw = parm.get("i", [TalkType.Empty])[0]

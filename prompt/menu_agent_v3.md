@@ -28,9 +28,8 @@
 
 当任务结束时你做出最后总结:
 ```yaml
-menu_map: Any 菜单结构地图
+menu_map: dict 菜单结构地图
 success: yes表示任务成功， no表示失败
-summary: 总结
 stop: 任务结束时设置yes退出循环 (不论成功失败)
 target: # 一个兴趣点
   id: 对应的ID(str不要修改)
@@ -41,4 +40,5 @@ target: # 一个兴趣点
     - 你的任务描述
   action_history: #数组
     - 对目标做了什么
+  summary: '做出总结'
 ```

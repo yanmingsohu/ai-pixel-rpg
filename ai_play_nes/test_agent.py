@@ -1,4 +1,5 @@
 from . import agent
+from . import util
 import sys
 import os
 import warnings
@@ -26,6 +27,8 @@ match(sys.argv[1]):
     pass
   case '4':
     map_s = A.perception_agent()
+    img = util.shot_screen(A.hwnd)
+    A.mr.load(img, map_s)
     dec_s = A.decision_agent(map_s)
     A.move_auto(dec_s)
   case '5':
@@ -35,5 +38,10 @@ match(sys.argv[1]):
     menu_s = A.menu_agent(dec_s)
   case '6':
     A.map_agent()
+  case '7':
+    map_s = A.perception_agent()
+    img = util.shot_screen(A.hwnd)
+    A.mr.load(img, map_s)
+    print(map_s)
     
 print("success, quit")

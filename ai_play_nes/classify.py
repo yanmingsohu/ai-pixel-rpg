@@ -14,6 +14,8 @@ import math
 
 cfg = util.load_conf()
 WIDTH, HEIGHT = cfg['coor']['screen']
+CANNOT_BLOCK = ("障碍", "墙", "地", "门")
+BLOCK_NAME = '(障碍)'
 
 
 class MapResource:
@@ -28,11 +30,14 @@ class MapResource:
         blocks = pixel.split_blocks(img)
         for t in map_s.target:
             t.id, title = self._ask_target_id(blocks, t)
+            tid = str(t.id)
             t.name = gt.text_merge(t.name, title)
-            t.desc += map.getNote(t.id)
-            ext = map.getExtData(t.id)
+            t.desc += map.getNote(tid)
+            ext = map.getExtData(tid)
             t.mission = ext.get('mission', [])
             t.action_history = ext.get('action_history', [])
+            t.summary = ext.get("summary", '')
+            # print("TTT", t.id, type(t.id), ext)
     
     def save(self, map_s: D.MapState, t: D.Target):
         '''保持地图信息到文件'''
@@ -41,15 +46,18 @@ class MapResource:
         map.setTitle(t.id, t.name)
         for d in t.desc:
             map.addNote(t.id, d, 0.5)
+            
         map.setExtData(t.id, {
             'mission': t.mission,
             'action_history': t.action_history,
+            'summary': t.summary,
         })
     
     def _ask_target_id(self, blocks, t: D.Target):
         '''从画面img找到 t 坐标的数据 id'''
         timg = make_scene(blocks, *t.coor)
-        return self._last_map.ask(timg)
+        tid, title = self._last_map.ask(timg)
+        return str(tid), title
     
     def _load_map(self, id):
         if id != self._last_map_id:
@@ -226,6 +234,7 @@ class TileOp:
     
     def isBlock(self, x, y):
         _, name = self.getName(x, y)
+        # print('\t checkblock', name)
         return '障碍' in name if name else False
         
         
@@ -234,16 +243,14 @@ def make_block_setter(raw_img, clf):
     blocksimg = pixel.split_blocks(raw_img)
     _, block_inf, _ = clf.report_blocks(blocksimg)
     op = TileOp(block_inf, clf)
-    cannot_block = ("障碍", "墙", "地板")
-    block_name = '(障碍)'
     def _set(x, y, setblock):
         _, name = op.getName(x, y)
         if setblock:
-            if any(k in name for k in cannot_block):
+            if any(k in name for k in CANNOT_BLOCK):
                 return
-            op.add(x, y, block_name)
+            op.add(x, y, BLOCK_NAME)
         else:
-            op.erase(x, y, block_name)
+            op.erase(x, y, BLOCK_NAME)
         
     return {
         'mark_up'      : lambda B: _set(9, 7, B),

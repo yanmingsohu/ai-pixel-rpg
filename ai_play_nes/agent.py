@@ -150,6 +150,7 @@ def main():
         tiles.mark_block(raw_img, block_inf)
         # pixel.draw_coordinate(img)
         img = pixel.add_grid(img)
+        tiles.mark_block(img, block_inf)
         gui.showPic(img)
         
         curr_msg = talk.Chat("perception")
@@ -170,7 +171,7 @@ def main():
     def decision_agent(map_status):
         print("=== 制定决策 ===")
         curr_msg = talk.Chat("decision")
-        decision_memory.start_recalling(curr_msg)
+        # decision_memory.start_recalling(curr_msg)
         curr_msg.send_section(
             "你周围的最新情况", 'yaml', util.obj_to_yaml(map_status))
         res, _ = curr_msg.chat_stream()
@@ -182,9 +183,9 @@ def main():
             curr_msg.dump("decision_talk", False)
         return deci_res
     
-    def make_complaints():
+    def make_complaints(msg):
         curr_msg = talk.Chat("complaints")
-        curr_msg.user_talk(decision_memory.get())
+        curr_msg.user_talk(msg)
         res = util.chat(curr_msg)
         log('吐槽', res)
         server.speaker(TalkType.SELF_TALK, res)
@@ -293,7 +294,9 @@ def main():
             img = util.shot_screen(hwnd)
             bs = classify.make_block_setter(img, tiles)
             bs['set_b'](x, y)
+            print("report block", x, y)
     
+        print('target xy:', move_target)
         astar = AStarPathfinder(*cfg['coor']['screen'], raw_img)
         astar.set_player(*cfg['coor']['player'])
         astar.set_target(*move_target[0])
@@ -301,8 +304,9 @@ def main():
         ok = astar.go(util.vm_walk, shot_show, report_b)
         mt = f'{"成功" if ok else "失败"}: {astar.result}'
         deci_res.target.action_history.append(mt)
+        deci_res.target.summary = mt
         maps.save_change()
-        log(astar.get_log())
+        print(astar.get_log())
         return ok
         
     # 放弃用ai移动
@@ -340,17 +344,18 @@ def main():
         try_count = 1
         while True:
             curr_msg.save_point()
+            curr_msg.assistant_talk(last)
             raw_img = send_screen(curr_msg, '这是最新的战斗画面', grid=False)
-            res = curr_msg.chat_stream(True)
+            res, _ = curr_msg.chat_stream(True)
             curr_msg.restore()
             curr_msg.user_talk(f"第{try_count}次操作")
-            curr_msg.assistant_talk(res)
             curr_msg.user_talk(f"继续任务")
             last = res
-            if res.find('stop_battle') >= 0:
+            if res and 'stop_battle' in res:
                 break
             try_count += 1
-            time.sleep(0.5)
+            make_complaints(res)
+            time.sleep(0.2)
         decision_memory.remember_this('战斗报告', last)
         
     def save_resource(map_s, menu_d):
@@ -394,7 +399,7 @@ def main():
         img = util.shot_screen(hwnd)
         mr.load(img, map_status)
         deci_res = decision_agent(map_status)
-        make_complaints()
+        make_complaints(decision_memory.get())
         if move_auto(deci_res):
             menu_d = menu_agent(deci_res)
             mr.save(map_status, menu_d.target)

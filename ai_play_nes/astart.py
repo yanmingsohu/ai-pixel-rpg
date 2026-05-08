@@ -52,9 +52,10 @@ class AStarPathfinder:
     def add_blocks(self, t_op):
         # top = TileOp(bi)
         for i in range(self.WIDTH * self.HEIGHT):
-          x, y = t_op.getCoor(i)
-          if t_op.isBlock(x, y):
-            self.add_block(x, y)
+            x, y = t_op.getCoor(i)
+            if t_op.isBlock(x, y):
+                self.add_block(x, y)
+                # print("a* block", i, x, y)
           
 
     # ──────────────────────────────────────────────

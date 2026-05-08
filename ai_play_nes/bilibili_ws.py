@@ -10,6 +10,7 @@ from hashlib import sha256
 from . import bilibili_proto as proto
 
 # 该示例仅为demo，如需使用在生产环境需要自行按需调整
+debug = False
 
 
 class BiliClient:
@@ -80,7 +81,7 @@ class BiliClient:
         r = requests.post(url=postUrl, headers=headerMap,
                           data=params, verify=False)
         data = json.loads(r.content)
-        print(data)
+        if debug: print(data)
 
         self.gameId = str(data['data']['game_info']['game_id'])
 
@@ -97,7 +98,7 @@ class BiliClient:
             r = requests.post(url=postUrl, headers=headerMap,
                           data=params, verify=False)
             data = json.loads(r.content)
-            print("[BiliClient] send appheartBeat success")
+            if debug: print("[BiliClient] send appheartBeat success")
 
 
     # 发送鉴权信息
@@ -111,9 +112,9 @@ class BiliClient:
         resp.unpack(buf)
         respBody = json.loads(resp.body)
         if respBody["code"] != 0:
-            print("auth 失败")
+            print("[BiliClient] auth 失败")
         else:
-            print("auth 成功")
+            print("[BiliClient] auth 成功")
 
     # 发送心跳
     async def heartBeat(self, websocket):
@@ -122,11 +123,11 @@ class BiliClient:
             req = proto.Proto()
             req.op = 2
             await websocket.send(req.pack())
-            print("[BiliClient] send heartBeat success")
+            if debug: print("[BiliClient] send heartBeat success")
 
     # 读取信息
     async def recvLoop(self, websocket):
-        print("[BiliClient] run recv...")
+        if debug: print("[BiliClient] run recv...")
         while True:
             recvBuf = await websocket.recv()
             resp = proto.Proto()
@@ -141,19 +142,19 @@ class BiliClient:
             data = raw.get('data')
             self.handler(cmd, data, raw)
         except Exception as e:
-            print(f"Bili 解析消息失败: {e}")
+            if debug: print(f"Bili 解析消息失败: {e}")
 
     # 建立连接
     async def connect(self):
         addr, authBody = self.getWebsocketInfo()
-        print(addr, authBody)
+        if debug: print(addr, authBody)
         websocket = await websockets.connect(addr)
         # 鉴权
         await self.auth(websocket, authBody)
         return websocket
 
     def __enter__(self):
-        print("[BiliClient] enter")
+        if debug: print("[BiliClient] enter")
 
     def __exit__(self, type, value, trace):
         # 关闭应用
@@ -162,7 +163,7 @@ class BiliClient:
         headerMap = self.sign(params)
         r = requests.post(url=postUrl, headers=headerMap,
                           data=params, verify=True)
-        print("[BiliClient] end app success", params)
+        if debug: print("[BiliClient] end app success", params)
 
 
 if __name__ == '__main__':
@@ -175,6 +176,7 @@ if __name__ == '__main__':
             host="https://live-open.biliapi.com") # 开放平台 (线上环境)
         with cli:
             cli.run()
+        if debug: print("bilibili exit")
     except Exception as e:
-        print("err", e)
+        if debug: print("err", e)
         

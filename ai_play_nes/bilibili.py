@@ -1,12 +1,24 @@
 import threading
 from websockets.exceptions import ConnectionClosed
 import time
+import traceback
+import asyncio
+from collections import deque
 from . import bilibili_ws as bws
 from . import util
 from . import server
 from . import talk
 
 TalkType = server.TalkType
+MAX_HISTORY = 30
+history = deque(maxlen=MAX_HISTORY)
+
+def push_his(msg):
+  history.append(msg)
+  
+def pull_his(curr_msg):
+  t = '\n'.join(curr_msg)
+  curr_msg.user_talk(f"对话历史：\n```txt\n{t}\n```")
 
 
 class _B_Handle:
@@ -29,10 +41,15 @@ class _B_Handle:
         
   # 对弹幕响应
   def on_damu(self, data):
+    uname = data['uname']
+    message = data['msg']
+    msg = f"`{uname}` 说:{message}"
     curr_msg = talk.Chat("danmu")
-    curr_msg.user_talk(data.get('msg'))
+    pull_his(curr_msg)
+    curr_msg.user_talk(msg)
     r = util.chat(curr_msg)
     server.speaker(TalkType.WELCOME, r)
+    push_his(msg)
   
   # 新观众
   def on_new_audience(self, data):
@@ -43,18 +60,23 @@ class _B_Handle:
   def on_gift(self, data):
     uname = data['uname']
     gift_name = data['gift_name']
+    gift_num = data['gift_num']
     server.speaker(TalkType.NORM_TALK, f"{uname} 送的 {gift_name} 真好吃")
+    push_his(f"用户 `{uname}` 送了 {gift_num} 个 `{gift_name}`")
   
   # 付费留言
   def on_pay_chat(self, data):
     uname = data['uname']
     message = data['message']
     rmb = data['rmb']
+    msg = f"`{uname}` 说:{message}"
     curr_msg = talk.Chat("danmu")
+    pull_his(curr_msg)
     curr_msg.assistant_talk("用户{uname}支付了{rmb}元")
-    curr_msg.user_talk(data.get('message'))
+    curr_msg.user_talk(msg)
     r = util.chat(curr_msg)
     server.speaker(TalkType.WELCOME, r)
+    push_his(msg)
   
   # 大航海
   def on_guard(self, data):
@@ -62,9 +84,11 @@ class _B_Handle:
     uname = user.uname
     fans = data['fans_medal_name']
     server.speaker(TalkType.NORM_TALK, f" {fans} {uname} 来不及了快上传")
-
+  
 
 def __run_bili_client():
+  loop = asyncio.new_event_loop()
+  asyncio.set_event_loop(loop)
   cli = None
   retry = 0
   while retry < 3:
@@ -86,6 +110,7 @@ def __run_bili_client():
       return
     except Exception as e:
       print("Bilibili error:", e)
+      traceback.print_exc()
       retry += 1
       time.sleep(5)
   print("Stop bilibili client")

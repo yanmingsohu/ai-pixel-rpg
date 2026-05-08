@@ -11,12 +11,13 @@ class CoorGetter(ABC):
       
 
 class Target(BaseModel, CoorGetter):
+  id: str
   coor: List[int] = [0, 0] # [x, y]
-  id: int
   name: Optional[str] = None
   desc: List[str] = []
   action_history: List[str] = []
   mission: List[str] = []
+  summary: str = ''
   
   def get_coor(self) -> tuple[int, int]:
     return (self.coor[0], self.coor[1])
@@ -65,15 +66,19 @@ class MenuData(BaseModel):
       return
     self.success = other.success
     self.stop = other.stop
-    if other.menu_map:
+    if isinstance(other.menu_map, dict):
       self.menu_map |= other.menu_map
     if other.summary:
       self.summary = other.summary  
     if other.target:
-      if  other.target.action_history:
-        self.target.action_history += other.target.action_history
-      if other.target.mission:
-        self.target.mission += other.target.mission
+      t = other.target
+      if t.action_history:
+        self.target.action_history += t.action_history
+      if t.mission:
+        self.target.mission += t.mission
+      if t.summary:
+        self.target.summary = t.summary
+      
     
       
     

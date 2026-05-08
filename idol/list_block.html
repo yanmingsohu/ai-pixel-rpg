@@ -11,12 +11,14 @@
     flex-direction: row;     /* 水平排列：左图右文 */
     width: fit-content;      
     min-width: 300px;        /* 稍微调大一点，给左右布局留空间 */
-    max-width: 100%;         
+    width: 90%;         
     border: 1px solid #ddd;
     border-radius: 8px;
     overflow: hidden;
     background: #fff;
     gap: 20px;
+    padding: 10px;
+    margin: 10px;
 }
 
 /* 卡片内的图片 */
@@ -27,7 +29,9 @@
     object-fit: contain;     /* 重要：确保图片在分配的空间内保持原始比例 */
     width: auto;             /* 让宽度由原图决定 */
     height: auto;            /* 让高度由原图决定 */
-    max-height: 200px;       /* 【建议】设置一个最大高度，防止单张大图把卡片撑得过高 */
+    max-height: 80%;       /* 【建议】设置一个最大高度，防止单张大图把卡片撑得过高 */
+    min-height: 100px;
+    min-width: 100px;
 }
 
 /* 卡片内容区域（文字部分） */
@@ -58,12 +62,18 @@
 {% for block in blocks %}
 <div class="card">
     <!-- 使用 base64 字符串 -->
-    <img src="{{ block.image_src }}" alt="{{ block.name }}">
-    <div>{{ block.name }}</div>
+    <img src="{{ block.image_src }}" alt="{{ block.file }}">
+    <div>{{ block.file }}</div>
     <p>
       Title: {{ block.metadata.title }} <br/>
       Note:  {{ block.metadata.notes }}
     </p>
+    <form action="update_block">
+        <input name="title" placeholder="title" value="{{ block.metadata.title }}"/>
+        <input name="i" type="hidden" value="{{i}}"/>
+        <input name="name" type="hidden" value="{{block.file}}"/>
+        <input type="submit"/>
+    </form>
 </div>
 {% endfor %}
 
