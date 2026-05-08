@@ -23,9 +23,15 @@ from scipy.signal import fftconvolve
 # 工具函数
 # ──────────────────────────────────────────────
 
-def _text_similarity(a: str, b: str) -> float:
+def text_similarity(a: str, b: str) -> float:
     """字符串相似度 0~1"""
     return SequenceMatcher(None, a, b).ratio()
+
+
+def text_merge(a, b, similer=0.5):
+    if text_similarity(a, b) < similer:
+        return a + b
+    return a
 
 
 def _align_channels(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -56,6 +62,7 @@ class NoteDict:
     每个 id 对应一个独立的 <dir>/<id>.yaml 文件，结构：
         notes: [...]
         title: ""
+        data: Any
     全量内存缓存，修改后立即写入对应文件。
     """
 
@@ -82,6 +89,7 @@ class NoteDict:
                     raw = {}
                 raw.setdefault("notes", [])
                 raw.setdefault("title", "")
+                raw.setdefault("data", {})
                 self._data[id_] = raw
             except Exception:
                 pass
@@ -115,12 +123,10 @@ class NoteDict:
         """
         self._ensure(id)
         notes: list[str] = self._data[id]["notes"]
-
         if similar > 0:
             for existing in notes:
-                if _text_similarity(existing, txt) >= similar:
+                if text_similarity(existing, txt) >= similar:
                     return
-
         notes.append(txt)
         self._flush(id)
 
@@ -133,6 +139,14 @@ class NoteDict:
     def getTitle(self, id: str) -> str:
         """返回 id 对应的标题，不存在则返回空字符串。"""
         return self._data.get(id, {}).get("title", "")
+    
+    def setExtData(self, id: str, obj: dict):
+        self._ensure(id)
+        self._data[id]["data"] = obj
+        self._flush(id)
+        
+    def getExtData(self, id: str):
+        return self._data.get(id, {}).get("data", {})
 
 
 # ──────────────────────────────────────────────
@@ -512,8 +526,8 @@ def _contains(rawimg: np.ndarray, patch: np.ndarray, threshold: float) -> bool:
     """
     判断 patch 是否出现在 rawimg 中（任意位置，包括边界部分重叠）。
     """
-    with util.timer(f" - _contains -> _best_offset({rawimg.size},{patch.size})"):
-        _, _, sim = _best_offset(rawimg, patch)
+    # with util.timer(f" - _contains -> _best_offset({rawimg.size},{patch.size})"):
+    _, _, sim = _best_offset(rawimg, patch)
     return sim >= threshold
 
 
@@ -532,8 +546,8 @@ def _expand(rawimg: np.ndarray, patch: np.ndarray) -> Optional[np.ndarray]:
     ph, pw = patch.shape[:2]
     rh, rw = rawimg.shape[:2]
 
-    with util.timer(f" - _expand -> _best_offset({rawimg.size},{patch.size})"):
-        oy, ox, _ = _best_offset(rawimg, patch)
+    # with util.timer(f" - _expand -> _best_offset({rawimg.size},{patch.size})"):
+    oy, ox, _ = _best_offset(rawimg, patch)
 
     # patch 完全在 rawimg 内 → 无需扩展
     if oy >= 0 and ox >= 0 and oy + ph <= rh and ox + pw <= rw:

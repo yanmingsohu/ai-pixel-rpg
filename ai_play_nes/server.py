@@ -120,7 +120,7 @@ def _message_handle(serv, parm):
 def _list_block(serv, parm):
     template = page_env.get_template('list_block.html')
     i = int(parm.get("i", 0)[0])
-    base_dir = Path(['./d.tiles', './d.maps', './d.interest'][i])
+    base_dir = Path(['./d.tiles', './d.maps'][i])
     blocks_data = []
     # 2. 遍历目录下的 .bmp 文件
     for bmp_path in base_dir.glob('*.bmp'):

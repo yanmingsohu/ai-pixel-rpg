@@ -4,6 +4,7 @@ import yaml
 from . import util
 from . import graph_tracking as gt
 from . import pixel
+from . import dtypes as D
 from PIL import Image
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,49 @@ import math
 cfg = util.load_conf()
 WIDTH, HEIGHT = cfg['coor']['screen']
 
+
+class MapResource:
+    def __init__(self, base_dir):
+        self._base = base_dir
+        self._last_map_id: str  = None
+        self._last_map: gt.FixedGraphTracking = None
+        
+    def load(self, img, map_s: D.MapState):
+        '''从地图数据中加载信息到 map_s'''
+        map = self._load_map(map_s.map_id)
+        blocks = pixel.split_blocks(img)
+        for t in map_s.target:
+            t.id, title = self._ask_target_id(blocks, t)
+            t.name = gt.text_merge(t.name, title)
+            t.desc += map.getNote(t.id)
+            ext = map.getExtData(t.id)
+            t.mission = ext.get('mission', [])
+            t.action_history = ext.get('action_history', [])
+    
+    def save(self, map_s: D.MapState, t: D.Target):
+        '''保持地图信息到文件'''
+        map = self._load_map(map_s.map_id)
+        # t = menu_d.target
+        map.setTitle(t.id, t.name)
+        for d in t.desc:
+            map.addNote(t.id, d, 0.5)
+        map.setExtData(t.id, {
+            'mission': t.mission,
+            'action_history': t.action_history,
+        })
+    
+    def _ask_target_id(self, blocks, t: D.Target):
+        '''从画面img找到 t 坐标的数据 id'''
+        timg = make_scene(blocks, *t.coor)
+        return self._last_map.ask(timg)
+    
+    def _load_map(self, id):
+        if id != self._last_map_id:
+            conf = gt.Config(gray=True, dir=f"{self._base}/{id}")
+            self._last_map = gt.FixedGraphTracking(conf)
+            self._last_map_id = id
+        return self._last_map
+    
 
 class Classify:
     
@@ -80,6 +124,7 @@ class Classify:
         """
         buf = []
         block_inf = [None] * len(blocks)
+        block_inf_coor = [None] * len(blocks)
         for i, b in enumerate(blocks):
             y = i // WIDTH + 1   # 行号（1-based）
             x = i % WIDTH + 1    # 列号（1-based）
@@ -93,7 +138,8 @@ class Classify:
                 block_inf[i] = name
             if best and best != name:
                 buf.append(f"({x},{y}):{best}")
-        return ",".join(buf), block_inf
+            block_inf_coor[i] = (x, y, best)
+        return ",".join(buf), block_inf, block_inf_coor
     
     def mapping_name(self, index):
         t = self._note.getTitle(index)
@@ -186,8 +232,8 @@ class TileOp:
 def make_block_setter(raw_img, clf):
     '''返回的对象方法,相对于主角位置做标注'''
     blocksimg = pixel.split_blocks(raw_img)
-    _, block_inf = clf.report_blocks(blocksimg)
-    op = TileOp(block_inf)
+    _, block_inf, _ = clf.report_blocks(blocksimg)
+    op = TileOp(block_inf, clf)
     cannot_block = ("障碍", "墙", "地板")
     block_name = '(障碍)'
     def _set(x, y, setblock):
@@ -204,6 +250,7 @@ def make_block_setter(raw_img, clf):
         'mark_down'    : lambda B: _set(9, 9, B),
         'mark_left'    : lambda B: _set(8, 8, B),
         'mark_right'   : lambda B: _set(10, 8, B),
+        'set_b'        : lambda x, y: _set(x, y, True),
         'block_inf'    : block_inf,
     }
 

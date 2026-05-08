@@ -220,7 +220,7 @@ def send_button(__win_handel, key_name: str, key_down: bool):
 def _press_once(win_handel, key_code, hold_secs: float = 0.08):
     key = NES_KEY_MAP.get(key_code)
     if key is None:
-        raise ValueError(f"未知按键: {key_name}，可用: {list(NES_KEY_MAP)}")
+        raise ValueError(f"未知按键: {key}，可用: {list(NES_KEY_MAP)}")
     """按下再松开一次。"""
     pydirectinput.press(key)
 
@@ -463,11 +463,11 @@ def vm_walk(direction, steps):
   for i in range(0, steps):
     print(f"[执行移动] {direction}")
     _press_once(0, direction)
-    time.sleep(0.3)
+    time.sleep(cfg['key_wait'])
   
 def vm_push(**kwargs):
   apply_push(0, kwargs)
-  time.sleep(0.3)
+  time.sleep(cfg['key_wait'])
   
                   
 def run_python(txt, vm_funcs_ext={}):
@@ -536,17 +536,19 @@ def calculate_distance(x1, y1, x2, y2):
 def make_obj_from_yaml(_class_, txt, section_name='yaml'):
     '''用yaml初始化类, 必须继承 BaseModel'''
     y = get_section(txt, section_name)
+    if not y:
+        return None, None
     try:
         d = yaml.safe_load(y)
-        return _class_.model_validate(d)
+        return _class_.model_validate(d), None
     except Exception as e:
-        print(f"parse yaml for {_class_} fail: {e}")
-        return None
+        err = f"parse yaml for {_class_} fail: {e}"
+        return None, err
     
     
-def obj_to_yaml(obj, section_name='yaml'):
+def obj_to_yaml(obj):
     '''把BaseModel类输出到yaml字符串'''
-    data = self.model_dump(
+    data = obj.model_dump(
         mode='json',           # 保证兼容性（尤其是 List[int] 等）
         exclude_none=True      # 可选：不输出 None 的字段
     )
@@ -558,3 +560,17 @@ def obj_to_yaml(obj, section_name='yaml'):
         indent=2
     )
     return yaml_str
+
+
+def filter_inplace_by_positions(a: list, b: list):
+    """
+    只保留 a 中也存在于 b 的坐标
+    坐标格式:
+        [x, y]
+    """
+    b_set = {(item[0], item[1]) for item in b}
+    new_list = []
+    for item in a:
+        if item.get_coor() in b_set:
+            new_list.append(item)
+    return new_list

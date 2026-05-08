@@ -5,6 +5,8 @@ from PIL import Image, ImageDraw, ImageFont
 from . import util
 
 cfg = util.load_conf()
+SCREEN_W, SCREEN_H = cfg['coor']['screen']
+PLAYER_X, PLAYER_Y = cfg['coor']['player']
 
 
 def pixel_match(a, b):
@@ -18,19 +20,18 @@ def pixel_match(a, b):
   
 def add_grid(img: Image.Image) -> Image.Image:
     '''绘制网格'''
-    cols, rows = cfg['coor']['screen']
     #img = img.convert("RGB")
     draw = ImageDraw.Draw(img)
     w, h = img.size
-    cell_w = w / cols
-    cell_h = h / rows
+    cell_w = w / SCREEN_W
+    cell_h = h / SCREEN_H
     cl = (255, 255, 255)
     # 画竖线
-    for c in range(1, cols):
+    for c in range(1, SCREEN_W):
         x = int(c * cell_w)
         draw.line([(x, 0), (x, h)], fill=cl, width=1)
     # 画横线
-    for r in range(1, rows):
+    for r in range(1, SCREEN_H):
         y = int(r * cell_h)
         draw.line([(0, y), (w, y)], fill=cl, width=1)
     return img
@@ -38,10 +39,9 @@ def add_grid(img: Image.Image) -> Image.Image:
 
 def draw_target(img, x, y):
     '''绘制一个目标'''
-    width, height = cfg['coor']['screen']
     w, h = img.size
-    cell_w = w / width
-    cell_h = h / height
+    cell_w = w / SCREEN_W
+    cell_h = h / SCREEN_H
     x1 = int((x-1) * cell_w)
     y1 = int((y-1) * cell_h)
     x2 = int(x * cell_w)
@@ -56,10 +56,9 @@ def draw_target(img, x, y):
 
 def draw_block(img, x, y):
     '''绘制一个障碍'''
-    width, height = cfg['coor']['screen']
     w, h = img.size
-    cell_w = w / width
-    cell_h = h / height
+    cell_w = w / SCREEN_W
+    cell_h = h / SCREEN_H
     x1 = int((x-1) * cell_w)
     y1 = int((y-1) * cell_h)
     x2 = int(x * cell_w)
@@ -75,16 +74,15 @@ def draw_block(img, x, y):
 
 def draw_coordinate(img):
     '''绘制网格上的坐标'''
-    width, height = cfg['coor']['screen']
     draw = ImageDraw.Draw(img)
     img_w, img_h = img.size
-    cell_w = img_w / width
-    cell_h = img_h / height
+    cell_w = img_w / SCREEN_W
+    cell_h = img_h / SCREEN_H
     font_size = 10
     font = ImageFont.truetype("truetype/dejavu/DejaVuSansMono.ttf", font_size)
 
-    for row in range(height):
-        for col in range(width):
+    for row in range(SCREEN_H):
+        for col in range(SCREEN_W):
             label = f"{col+1},{row+1}"
             # 格子中心
             cx = col * cell_w + cell_w / 2
@@ -103,14 +101,13 @@ def draw_coordinate(img):
     
 def split_blocks(img):
     '''把图像拆分成网格数组'''
-    cols, rows = cfg['coor']['screen']
     w, h = img.size
-    cell_w = w // cols
-    cell_h = h // rows
+    cell_w = w // SCREEN_W
+    cell_h = h // SCREEN_H
 
     blocks = []
-    for r in range(rows):
-        for c in range(cols):
+    for r in range(SCREEN_H):
+        for c in range(SCREEN_W):
             box = (
                 c * cell_w,
                 r * cell_h,
@@ -165,15 +162,13 @@ def image_diff(img1: Image.Image, img2: Image.Image):
 
 def blackening(img, coords):
     '''coords坐标区域外(外扩1格)的部分涂黑'''
-    mx, my = cfg['coor']['player']
-    GRID_W, GRID_H = cfg['coor']['screen']
-    cell_w = img.width // GRID_W
-    cell_h = img.height // GRID_H
+    cell_w = img.width  // SCREEN_W
+    cell_h = img.height // SCREEN_H
     if not coords:
         return img
     # 找出索引的边界框，外扩1格
-    xs = [x for x, y, _ in coords] + [mx]
-    ys = [y for x, y, _ in coords] + [my]
+    xs = [x for x, y, _ in coords] + [PLAYER_X]
+    ys = [y for x, y, _ in coords] + [PLAYER_Y]
     x_min = max(1,       min(xs) - 1)
     x_max = min(16,      max(xs) + 1)
     y_min = max(1,       min(ys) - 1)

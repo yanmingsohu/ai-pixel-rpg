@@ -13,6 +13,7 @@ from . import server
 from . import pixel
 from .astart import AStarPathfinder
 from . import graph_tracking as gt
+from . import dtypes as D
 
 
 memory_file = "memory.txt"
@@ -55,13 +56,12 @@ def main():
 
     _debug = False
     # 记忆字符串（纯文本，逐步追加AI的操作描述）
-    memory = talk.Memory('decision')
-    # perception_mem = talk.Memory("perception", 5000)
+    decision_memory = talk.Memory('decision')
     tiles = classify.Classify('d.tiles', pic_agent, (16, 16))
-    interest = classify.Classify('d.interest', pic_agent, (16, 16))
     maps = gt.DynGraphTracking(gt.Config(
         gray=True, dir="d.maps", scale=0.2
     ))
+    mr = classify.MapResource('d.maps')
     
     def log(*args, **kwargs):
         if _debug:
@@ -93,18 +93,17 @@ def main():
             "content": msg,
         })
         
-    def send_target_pic_parse_targets(curr_msg, move_target):
+    def send_target_pic_parse_targets(curr_msg, target):
         raw_img = util.shot_screen(hwnd)
-        _, block_inf = tiles.report_blocks(pixel.split_blocks(raw_img))
+        _, block_inf, _ = tiles.report_blocks(pixel.split_blocks(raw_img))
         to = classify.TileOp(block_inf, tiles)
-        ts = util.parse_target(move_target)
-        for i, t in enumerate(ts):
+        for i, t in enumerate(target):
             x, y, name = t
             _, tname = to.getName(x, y)
             img = to.getImg(x, y)
             send_image(curr_msg, img, f'你的目标[{tname}]图像')
             gui.showPic(img, i*40, 530, 4)
-        return raw_img, ts, block_inf
+        return raw_img, block_inf
     
     def send_mark_screen(curr_msg, last_raw_img, ts):
         new_raw_img = util.shot_screen(hwnd)
@@ -123,7 +122,7 @@ def main():
 
     def report_block(raw_img, current_messages):
         blocksimg = pixel.split_blocks(raw_img)
-        block_msg, block_inf = tiles.report_blocks(blocksimg)
+        block_msg, block_inf, _ = tiles.report_blocks(blocksimg)
         if block_msg:
             current_messages.append({
                 "role": "user",
@@ -131,6 +130,14 @@ def main():
             })
             log('图像块信息:', block_msg)
         return blocksimg, block_inf
+    
+    def fix_error_agent(curr_msg, data, err, _class, section, tool=False):
+        while err != None:
+            log(err)
+            curr_msg.user_talk(f"出错了, 根据错误内容修正输出, {err}")
+            res, _ = curr_msg.chat_stream(tool)
+            data, err = util.make_obj_from_yaml(_class, res, section)
+        return data
 
     def perception_agent():
         print("=== 感知周围环境 ===")
@@ -138,7 +145,8 @@ def main():
         map_id, map_name = maps.ask_expand(raw_img)
         map_note = maps.getNote(map_id)
         img = raw_img.copy()
-        block_msg, block_inf = tiles.report_blocks(pixel.split_blocks(raw_img))
+        block_msg, block_inf, block_coor = \
+            tiles.report_blocks(pixel.split_blocks(raw_img))
         tiles.mark_block(raw_img, block_inf)
         # pixel.draw_coordinate(img)
         img = pixel.add_grid(img)
@@ -151,28 +159,32 @@ def main():
             log(block_msg)
             curr_msg.user_talk(f"图像块信息(x,y):{block_msg}")
         res, _ = curr_msg.chat_stream()
-        map_status = util.make_obj_from_yaml(talk.MapState, res, 'yaml')
+        map_status, err = util.make_obj_from_yaml(D.MapState, res, 'yaml')
+        map_status = fix_error_agent(
+            curr_msg, map_status, err, D.MapState, 'yaml')
         map_status.map_id = map_id
-        log(map_status)
         maps.save_change()
-        return res #todo: 返回 map_status
+        map_status.filter_invaild(block_coor)
+        return map_status
 
-    def decision_agent(perc_res):
+    def decision_agent(map_status):
         print("=== 制定决策 ===")
         curr_msg = talk.Chat("decision")
-        memory.start_recalling(curr_msg)
-        curr_msg.user_talk( f"你的周围最新情况:{perc_res}")
+        decision_memory.start_recalling(curr_msg)
+        curr_msg.send_section(
+            "你周围的最新情况", 'yaml', util.obj_to_yaml(map_status))
         res, _ = curr_msg.chat_stream()
-        menu_target = util.get_section(res, "menu_target")
-        move_target = util.get_section(res, "move_target")
-        memory.remember_this('决策结果', res)
-        curr_msg.assistant_talk(res)
-        curr_msg.dump("decision_talk", False)
-        return res, move_target, menu_target
+        deci_res, err = util.make_obj_from_yaml(D.DecisionResult, res, 'yaml')
+        deci_res = fix_error_agent(
+            curr_msg, deci_res, err, D.DecisionResult, 'yaml')
+        decision_memory.remember_this('决策', res)
+        if _debug:
+            curr_msg.dump("decision_talk", False)
+        return deci_res
     
     def make_complaints():
         curr_msg = talk.Chat("complaints")
-        curr_msg.user_talk(memory.get())
+        curr_msg.user_talk(decision_memory.get())
         res = util.chat(curr_msg)
         log('吐槽', res)
         server.speaker(TalkType.SELF_TALK, res)
@@ -190,7 +202,7 @@ def main():
             'set_tile': op.add,
         }
         res, rep = curr_msg.chat_stream(True, vm_ext)
-        log(f'内嵌python执行:{rep}')
+        log(f'内嵌python执行:{rep}/{res}')
 
     def action_agent(perc_res, deci_res):
         print("=== 执行动作 ===")
@@ -218,70 +230,87 @@ def main():
             if res.find('stop_talk') >= 0:
                 break
             try_count += 1
-        memory.remember_this('收集对话结果', his)
+        decision_memory.remember_this('收集对话结果', his)
 
-    def menu_agent(menu_target, note=None):
+    def menu_agent(deci_res):
         print("=== 执行动作 ===")
         curr_msg = talk.Chat("menu")
-        if note:
-            curr_msg.user_talk(f"备注:{note}")
         mm = talk.MenuMap("menu_agent")
         mm.loadto(curr_msg)
-        curr_msg.user_talk(f"你的目标是:{menu_target}")
+        curr_msg.send_section(
+            "你的目标", 'yaml', util.obj_to_yaml(deci_res))
         try_count = 1
         last_img = None
+        menu_d = D.MenuData(target=deci_res.target)
+        
         while True:
             curr_msg.save_point()
             raw_img = send_screen(curr_msg, grid=False, show=True)
+            util.force_foreground(hwnd)
             res, _ = curr_msg.chat_stream(True)
             curr_msg.restore()
             curr_msg.assistant_talk(res)
             curr_msg.user_talk(f"操作了{try_count}次")
-            mm.merge(util.get_section(res, 'menu_map'))
             if last_img:
                 send_pic_diff(curr_msg, last_img, raw_img)
-            if res.find("stop_menu") >= 0:
-                break
-            try_count += 1
             last_img = raw_img
+            try_count += 1
             if try_count > 15:
                 curr_msg.user_talk(f"立即终止任务!")
-        mt = util.get_section(res, 'stop_menu')
-        if mt.strip():
-            memory.remember_this('动作执行结果', mt)
-        curr_msg.dump("menu-agent", False)
+                break
+            ms, err = util.make_obj_from_yaml(D.MenuData, res, 'yaml')
+            ms = fix_error_agent(
+                curr_msg, ms, err, D.MenuData, 'yaml')
+            if ms and ms.stop:
+                break
+            
+        menu_d.marge(ms)
+        mm.merge(menu_d.menu_map)
+        decision_memory.remember_this('动作记录', res)
+        if _debug:
+            curr_msg.dump("menu-agent", False)
+        return menu_d
     
-    def move_agent(move_target):
+    def move_auto(deci_res):
         print("=== 执行移动 ===")
         curr_msg = talk.Chat("move")
-        raw_img, ts, bi = send_target_pic_parse_targets(curr_msg, move_target)
+        move_target = [(*deci_res.target.coor, deci_res.target.name)]
+        raw_img, bi = send_target_pic_parse_targets(
+            curr_msg, move_target)
+        maps.ask_expand(raw_img)
         
         def shot_show():
             img = util.shot_screen(hwnd)
-            gui.showPic(img)
-            classify.move_draw_target(raw_img, img, img, ts)
+            maps.ask_expand(img)
+            # classify.move_draw_target(raw_img, img, img, move_target)
             util.force_foreground(hwnd)
+            _, block_inf, _ = tiles.report_blocks(pixel.split_blocks(img))
+            tiles.mark_block(img, block_inf)
+            gui.showPic(img)
             return img
+        
+        def report_b(x, y):
+            img = util.shot_screen(hwnd)
+            bs = classify.make_block_setter(img, tiles)
+            bs['set_b'](x, y)
     
         astar = AStarPathfinder(*cfg['coor']['screen'], raw_img)
         astar.set_player(*cfg['coor']['player'])
-        astar.set_target(*ts[0])
+        astar.set_target(*move_target[0])
         astar.add_blocks(classify.TileOp(bi, tiles))
-        if astar.go(util.vm_walk, shot_show):
-            mt = f'完成目标: {move_target} 日志: {astar.get_log()}'
-            memory.remember_this(f'移动结果:', mt)
-            return mt
-        else:
-            mt = f'失败无法达到目标: {move_target}'
-            memory.remember_this('移动结果', mt)
-            return mt
+        ok = astar.go(util.vm_walk, shot_show, report_b)
+        mt = f'{"成功" if ok else "失败"}: {astar.result}'
+        deci_res.target.action_history.append(mt)
+        maps.save_change()
+        log(astar.get_log())
+        return ok
         
     # 放弃用ai移动
-    def _move_agent_real(move_target):
+    def _move_agent(move_target):
         curr_msg = talk.Chat("move")
         curr_msg.user_talk(f"你的目标(忽略坐标):{move_target}")
         raw_img, ts, bi = send_target_pic_parse_targets(curr_msg, move_target)
-        curr_msg.user_talk(f"自动移动记录: {astar.get_log()}")
+        # curr_msg.user_talk(f"自动移动记录: {astar.get_log()}")
         try_count = 1
         his = ''
         last_raw_img = raw_img
@@ -301,7 +330,7 @@ def main():
             last_raw_img = new_raw_img
             last_img = new_img
         mt = util.get_section(his, 'move_stop')
-        memory.remember_this('移动结果', mt)
+        decision_memory.remember_this('移动结果', mt)
         return mt
 
     def battle_agent():
@@ -322,7 +351,13 @@ def main():
                 break
             try_count += 1
             time.sleep(0.5)
-        memory.remember_this('战斗报告', last)
+        decision_memory.remember_this('战斗报告', last)
+        
+    def save_resource(map_s, menu_d):
+        pass
+    
+    def load_resource(map_s):
+        pass
         
     def work_assignment():
         print("=== 状态判断 ===")
@@ -335,43 +370,41 @@ def main():
         if work.get('error', None):
             log(f"出错了: {work['error']}")
             util.apply_push(hwnd, {'B': 1})
-            return None
+            return
 
         match work['current_status']:
             case 'talk':
                 talk_agent()
             case 'mainmenu':
-                menu_agent('无目标') 
+                util.force_foreground(hwnd)
+                util.apply_push(hwnd, {'B':1})
             case 'tankmenu':
-                menu_agent('无目标')
+                util.force_foreground(hwnd)
+                util.apply_push(hwnd, {'B':1})
             case 'map':
-                return map_agent()
+                map_agent()
             case 'battle':
                 battle_agent()
             case _:
                 raise Exception(f"未知的状态: {work['current_status']}")
-        return None
+        return
 
     def map_agent():
-        perc_res = perception_agent()
-        deci_res, wt, mt = decision_agent(perc_res)
+        map_status = perception_agent()
+        img = util.shot_screen(hwnd)
+        mr.load(img, map_status)
+        deci_res = decision_agent(map_status)
         make_complaints()
-        # ok, act_res = action_agent(...)
-        # if not ok:
-        #     log("执行失败, 重试")
-        #     return
-        return SimpleNamespace(move_target=wt, menu_target=mt)
+        if move_auto(deci_res):
+            menu_d = menu_agent(deci_res)
+            mr.save(map_status, menu_d.target)
+        else:
+            mr.save(map_status, deci_res.target)
     
     def main_loop():
         nd = None
         while True:
-            memory.show_step()
-            if nd:
-                move_note = None
-                if nd.move_target:
-                    move_note = move_agent(nd.move_target)
-                if nd.menu_target:
-                    menu_agent(nd.menu_target, move_note)
-            nd = work_assignment()
+            decision_memory.show_step()
+            work_assignment()
             
     return SimpleNamespace(**locals())

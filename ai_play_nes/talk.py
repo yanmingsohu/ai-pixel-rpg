@@ -98,7 +98,7 @@ class Memory:
     return memory_text
     
   def parse_step(self, memory):
-    matches = re.findall(r'^步骤:(\d+)', memory, re.MULTILINE)
+    matches = re.findall(r'^# 步骤:(\d+)', memory, re.MULTILINE)
     if not matches:
         return 0 
     return max(map(int, matches))
@@ -186,9 +186,9 @@ class Chat(list):
     
   def send_section(self, title, section, content):
     msg = (
-      title ':\n'
-      '```' section '\n'
-      content '\n'
+      f"{title}:\n"
+      f"```{section}\n"
+      f"{content}\n"
       '```'
     )
     self.user_talk(msg)
@@ -244,7 +244,10 @@ class MenuMap:
       
   def merge(self, yaml_txt):
     try:
-      data = yaml.safe_load(yaml_txt)
+      if isinstance(yaml_txt, str) and yaml_txt:
+        data = yaml.safe_load(yaml_txt)
+      else:
+        data = yaml_txt
       if data:
         self._map = self._map | data
         self._save()

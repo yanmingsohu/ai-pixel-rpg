@@ -26,6 +26,7 @@ class AStarPathfinder:
         self.target_y = None
         self.blocks: set[tuple[int, int]] = set()
         self._log = []
+        self.result = '正在准备移动'
     
     def log(self, msg):
         self._log.append(msg)
@@ -182,7 +183,7 @@ class AStarPathfinder:
     # 主控循环
     # ──────────────────────────────────────────────
 
-    def go(self, walk, get_new_img) -> bool:
+    def go(self, walk, get_new_img, report_block) -> bool:
         """
         walk(direction, steps): 向某方向移动/转向
         get_new_img():          返回最新截图
@@ -198,6 +199,7 @@ class AStarPathfinder:
             # ── 已经与目标重叠 ──
             if dist == 0:
                 self.log("已到达目标")
+                self.result = "已到达目标地点"
                 return True
 
             # ── 已与目标相邻 ──
@@ -208,12 +210,14 @@ class AStarPathfinder:
                 )
                 self.log(f"相邻目标，转向 {facing}")
                 walk(facing, 1)  
+                self.result = "在目标旁边，面向目标"
                 return True
 
             # ── 规划路径 ──
             path = self._find_path()
             if path is None or len(path) < 2:
                 self.log("无路可走")
+                self.result = "无路可走"
                 return False
 
             # 取下一步
@@ -237,6 +241,7 @@ class AStarPathfinder:
             if result is None:
                 # 场景切换，终止
                 self.log("场景切换，停止寻路")
+                self.result = "检测到场景切换，移动终止"
                 return False
 
             real_x, real_y = result
@@ -248,5 +253,6 @@ class AStarPathfinder:
                 # 位置未变，说明这个方向被阻挡
                 self.log(f"({next_x},{next_y}) 无法进入，标记为障碍")
                 self.add_block(next_x, next_y)
+                report_block(next_x, next_y)
                 # 重新规划（下次循环）
                 
