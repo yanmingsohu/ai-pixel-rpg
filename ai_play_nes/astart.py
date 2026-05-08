@@ -27,6 +27,7 @@ class AStarPathfinder:
         self.blocks: set[tuple[int, int]] = set()
         self._log = []
         self.result = '正在准备移动'
+        self.switch_screen = False
     
     def log(self, msg):
         self._log.append(msg)
@@ -243,6 +244,7 @@ class AStarPathfinder:
                 # 场景切换，终止
                 self.log("场景切换，停止寻路")
                 self.result = "检测到场景切换，移动终止"
+                self.switch_screen = True
                 return False
 
             real_x, real_y = result

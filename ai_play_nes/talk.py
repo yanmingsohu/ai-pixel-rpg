@@ -217,7 +217,7 @@ class MenuMap:
     self._map = {}
     self._load()
     
-  def loadto(self, chat, title='菜单地图'):
+  def loadto(self, chat, title='菜单地图历史参考'):
     if self._map:
       yaml_content = yaml.dump(
           self._map,

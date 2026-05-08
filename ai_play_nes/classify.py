@@ -34,9 +34,10 @@ class MapResource:
             t.name = gt.text_merge(t.name, title)
             t.desc += map.getNote(tid)
             ext = map.getExtData(tid)
-            t.mission = ext.get('mission', [])
             t.action_history = ext.get('action_history', [])
             t.summary = ext.get("summary", '')
+            # 任务每次都是新的
+            t.mission = []
             # print("TTT", t.id, type(t.id), ext)
     
     def save(self, map_s: D.MapState, t: D.Target):
@@ -48,7 +49,6 @@ class MapResource:
             map.addNote(t.id, d, 0.5)
             
         map.setExtData(t.id, {
-            'mission': t.mission,
             'action_history': t.action_history,
             'summary': t.summary,
         })

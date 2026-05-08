@@ -171,14 +171,15 @@ def main():
     def decision_agent(map_status):
         print("=== 制定决策 ===")
         curr_msg = talk.Chat("decision")
-        # decision_memory.start_recalling(curr_msg)
+        decision_memory.start_recalling(curr_msg)
         curr_msg.send_section(
             "你周围的最新情况", 'yaml', util.obj_to_yaml(map_status))
         res, _ = curr_msg.chat_stream()
         deci_res, err = util.make_obj_from_yaml(D.DecisionResult, res, 'yaml')
         deci_res = fix_error_agent(
             curr_msg, deci_res, err, D.DecisionResult, 'yaml')
-        decision_memory.remember_this('决策', res)
+        #决策结果汇总到地图目标信息中
+        #decision_memory.remember_this('决策', res)
         if _debug:
             curr_msg.dump("decision_talk", False)
         return deci_res
@@ -294,19 +295,25 @@ def main():
             img = util.shot_screen(hwnd)
             bs = classify.make_block_setter(img, tiles)
             bs['set_b'](x, y)
-            print("report block", x, y)
+            log("report block", x, y)
     
-        print('target xy:', move_target)
+        log('target xy:', move_target)
         astar = AStarPathfinder(*cfg['coor']['screen'], raw_img)
         astar.set_player(*cfg['coor']['player'])
         astar.set_target(*move_target[0])
-        astar.add_blocks(classify.TileOp(bi, tiles))
+        # 不报告障碍, 每次都重试
+        # astar.add_blocks(classify.TileOp(bi, tiles))
+        util.force_foreground(hwnd)
         ok = astar.go(util.vm_walk, shot_show, report_b)
-        mt = f'{"成功" if ok else "失败"}: {astar.result}'
+        
+        if astar.switch_screen:
+            mt = f"完成: 移动到目标上方进入新场景"
+        else:
+            mt = f'{"成功" if ok else "失败"}: {astar.result}'
         deci_res.target.action_history.append(mt)
         deci_res.target.summary = mt
         maps.save_change()
-        print(astar.get_log())
+        log(astar.get_log())
         return ok
         
     # 放弃用ai移动
