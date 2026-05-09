@@ -411,6 +411,7 @@ def main():
             menu_d = menu_agent(deci_res)
             mr.save(map_status, menu_d.target)
         else:
+            #TODO: 地图改变后做出地图出入关系表
             mr.save(map_status, deci_res.target)
     
     def main_loop():
